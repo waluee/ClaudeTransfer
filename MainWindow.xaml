@@ -123,12 +123,17 @@
               <ListBox x:Name="list" ItemsSource="{Binding Current.View}" ItemContainerStyle="{StaticResource Row}" BorderThickness="0" Background="Transparent" KeyDown="OnListKey" MouseLeftButtonUp="OnListClick"
                        ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
                 <ListBox.ItemTemplate><DataTemplate><Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
                   <CheckBox IsChecked="{Binding IsChecked}" Margin="0,0,12,0" AutomationProperties.Name="{Binding Title}"/>
                   <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/></StackPanel>
-                  <TextBlock Grid.Column="2" Text="{Binding Date}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"/>
-                  <TextBlock Grid.Column="3" Text="{Binding Size}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextAlignment="Right"/>
+                  <Button Grid.Column="3" Click="OnSessionCloud" Width="32" Height="32" Margin="4,0,0,0" ToolTip="{Binding CloudTip}" AutomationProperties.Name="{Binding CloudTip}" Background="Transparent" BorderBrush="Transparent" Foreground="#A39D90" Style="{StaticResource IconBtn}" Visibility="{Binding CanCloud, Converter={StaticResource Vis}}">
+                    <Grid><TextBlock Text="&#xE753;"/><Line X1="1" Y1="15" X2="15" Y2="1" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding CloudOff, Converter={StaticResource Vis}}"/></Grid></Button>
+                  <Button Grid.Column="2" Click="OnFiles" Width="32" Height="32" Margin="12,0,0,0" ToolTip="{Binding FilesTip}" AutomationProperties.Name="{Binding FilesTip}" Visibility="{Binding CanFiles, Converter={StaticResource Vis}}">
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource IconBtn}"><Setter Property="Content" Value="&#xF12B;"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#A39D90"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding FilesOn}" Value="True"><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+                  <TextBlock Grid.Column="4" Text="{Binding Date}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                  <TextBlock Grid.Column="5" Text="{Binding Size}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextAlignment="Right"/>
                 </Grid></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
               <TextBlock TextWrapping="Wrap" MaxWidth="400" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Text="Добавьте папки с проектами, чтобы перенести их вместе с сессиями.">
@@ -303,6 +308,10 @@
           <StackPanel x:Name="KeyPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,16,0,0">
             <TextBox x:Name="KeyBox" FontFamily="Consolas" FontSize="17" AutomationProperties.Name="Ключ"/>
             <TextBlock x:Name="KeyNote" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,8,0,0"/>
+          </StackPanel>
+          <StackPanel x:Name="OpenPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,16,0,0">
+            <CheckBox x:Name="OpenCheck" Content="Смотреть файлы на Диске, без шифрования" Padding="8,0,0,0" Height="34"/>
+            <TextBlock x:Name="OpenNote" TextWrapping="Wrap" FontSize="13" Foreground="#6B665C" LineHeight="19" Margin="26,2,0,0"/>
           </StackPanel>
           <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><TextBlock x:Name="OvText" TextWrapping="Wrap" LineHeight="21"/></ScrollViewer>
         </DockPanel>

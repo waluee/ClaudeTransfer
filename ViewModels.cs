@@ -23,6 +23,16 @@ namespace ClaudeTransfer
         public ItemVM(Item i, bool check) { Item = i; on = check; }
         public bool IsChecked { get => on; set { if (on == value) return; on = value; Raise(); Changed?.Invoke(); } }
         public void Set(bool v) { on = v; Raise(nameof(IsChecked)); }
+        bool can, files;
+        /// <summary>Рядом с сессией можно включить обмен файлами её папки через облако.</summary>
+        public bool CanFiles { get => can; set { if (can == value) return; can = value; Raise(); } }
+        public bool FilesOn { get => files; set { if (files == value) return; files = value; Raise(); Raise(nameof(FilesTip)); } }
+        public string FilesTip => files ? "Файлы папки синхронизируются. Настроить" : "Синхронизировать и файлы папки";
+        bool canCloud, off;
+        /// <summary>Сессию можно исключить из обмена с Диском.</summary>
+        public bool CanCloud { get => canCloud; set { if (canCloud == value) return; canCloud = value; Raise(); } }
+        public bool CloudOff { get => off; set { if (off == value) return; off = value; Raise(); Raise(nameof(CloudTip)); } }
+        public string CloudTip => off ? "Не синхронизируется с Диском. Включить" : "Синхронизируется с Диском. Выключить";
         public string Title => Item.Title;
         public string Detail => Item.Detail;
         public bool HasDetail => !string.IsNullOrEmpty(Item.Detail);

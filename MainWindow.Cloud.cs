@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -30,7 +31,8 @@ namespace ClaudeTransfer
             agent.Done += r =>
             {
                 if (r.Downloaded + r.Forks.Count > 0) stale = true;
-                if (r.Downloaded > 0 && r.Forks.Count == 0 && !IsVisible) Balloon("Получено с других ПК: " + r.Downloaded + ". Можно открывать Claude.");
+                if (r.Clashes.Count > 0 && !IsVisible) Balloon("Файлы изменили на двух ПК: " + r.Clashes.Count + ". Оставлены новые, вторые версии: " + r.Conflicts);
+                else if (r.Downloaded > 0 && r.Forks.Count == 0 && !IsVisible) Balloon("Получено с других ПК: " + r.Downloaded + ". Можно открывать Claude.");
                 if (r.Forks.Count > 0 && !IsVisible) Balloon("Сессию продолжили на двух ПК. Сохранены обе версии: " + string.Join(", ", r.Forks));
             };
             Application.Current.SessionEnding += (_, e) => quit = true;
@@ -59,6 +61,7 @@ namespace ClaudeTransfer
             CloudBtn.ToolTip = c.Connected ? "Синхронизировать с Google Диском\n" + CloudStatus.Text : "Подключить Google Диск";
             CloudIcon.Opacity = c.Connected ? 1 : 0.5;
             loading = false;
+            MarkFiles();
             Spin(agent.Active);
             Tray(c.Auto);
         }
@@ -136,10 +139,11 @@ namespace ClaudeTransfer
         {
             int wait = r.Waiting.Values.Sum();
             Result(r.Warnings.Count > 0 ? "Синхронизация завершена с замечаниями" : wait > 0 ? "Отправлено, приём отложен" : "Синхронизация завершена",
-                (r.Uploaded + r.Downloaded + r.Forks.Count + wait + r.NeedApp == 0 ? "Всё уже синхронизировано." : "Отправлено на Диск: " + r.Uploaded + "\nПолучено с Диска: " + r.Downloaded) +
+                (r.Uploaded + r.Downloaded + r.Forks.Count + r.FoldersSent + r.FilesGot + r.Shown + r.Removed + wait + r.NeedApp == 0 ? "Всё уже синхронизировано." : "Отправлено на Диск: " + r.Uploaded + "\nПолучено с Диска: " + r.Downloaded + (r.FoldersSent > 0 ? "\nОтправлено папок с файлами: " + r.FoldersSent : "") + (r.FilesGot > 0 ? "\nОбновлено файлов: " + r.FilesGot : "") + (r.Shown > 0 ? "\nВыложено для просмотра на Диске: " + r.Shown : "") + (r.Removed > 0 ? "\nУбрано с Диска: " + r.Removed : "")) +
+                (r.FilesAsk.Count > 0 ? "\n\nНа Диске есть файлы для папок: " + string.Join(", ", r.FilesAsk.Distinct()) + ". Здесь в них уже что-то лежит. Чтобы объединить, нажмите значок папки у сессии." : "") +
                 (wait > 0 ? "\n\nЖдут, когда закроется " + string.Join(" и ", r.Waiting.Keys.Select(Apps.Title)) + ": " + wait + "." : "") +
                 (r.NeedApp > 0 ? "\n\nНе приняты, потому что нужной программы на этом ПК нет или в неё не вошли: " + r.NeedApp + "." : "") +
-                (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Продолжили на двух ПК, сохранены обе версии", r.Forks) + List("Замечания", r.Warnings));
+                (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Продолжили на двух ПК, сохранены обе версии", r.Forks) + (r.Clashes.Count > 0 ? List("Файлы изменили на двух ПК, оставлены новые", r.Clashes) + "\nВторые версии: " + r.Conflicts : "") + List("Замечания", r.Warnings));
         }
 
         async Task<CloudReport> CloudWork()
@@ -147,6 +151,91 @@ namespace ClaudeTransfer
             CloudReport r = null;
             await Work("Синхронизирую с Google Диском…", (p, ct) => { r = Dispatcher.Invoke(() => agent.Run(p, ct)).GetAwaiter().GetResult(); return new Report(); });
             return r;
+        }
+
+        // ---------- файлы отдельных сессий ----------
+
+        /// <summary>Сессии, работающие в той же папке: файлы у них общие, поэтому и переключатель общий.</summary>
+        List<string> SameFolder(Item i) => claude.Concat(gpt).Where(x => x.Cwd != null && Kinds.IsSession(x.Kind) && PathMapper.Norm(x.Cwd).Equals(PathMapper.Norm(i.Cwd), StringComparison.OrdinalIgnoreCase)).Select(CloudSync.SessionKey).Where(k => k != null).ToList();
+
+        void MarkFiles()
+        {
+            if (env == null) return;
+            var c = agent.Config;
+            var on = new HashSet<string>(claude.Concat(gpt).Where(x => x.Cwd != null && Kinds.IsSession(x.Kind)).Where(x => c.Files.Contains(CloudSync.SessionKey(x) ?? "")).Select(x => PathMapper.Norm(x.Cwd)), StringComparer.OrdinalIgnoreCase);
+            foreach (var v in exp.Categories.Where(x => Kinds.IsSession(x.Kind)).SelectMany(x => x.Items))
+            {
+                var key = CloudSync.SessionKey(v.Item); v.CanCloud = c.Connected && key != null; v.CloudOff = v.CanCloud && IsOff(key);
+                v.CanFiles = v.CanCloud && !v.CloudOff && CloudSync.CanSync(env, v.Item.Cwd);
+                v.FilesOn = v.CanFiles && on.Contains(PathMapper.Norm(v.Item.Cwd));
+            }
+        }
+
+        bool IsOff(string key) { var c = agent.Config; lock (c.OffAsk) return c.OffAsk.TryGetValue(key, out var ask) ? ask : c.Off.Contains(key); }
+
+        void OnSessionCloud(object s, RoutedEventArgs e)
+        {
+            if (busy || !(((FrameworkElement)s).DataContext is ItemVM v)) return;
+            var c = agent.Config; var key = CloudSync.SessionKey(v.Item); bool now = !IsOff(key);
+            void Set()
+            {
+                lock (c.OffAsk) if (c.Off.Contains(key) == now) c.OffAsk.Remove(key); else c.OffAsk[key] = now;
+                if (agent.Active) lock (c.OffAsk) c.OffAsk[key] = now; // список с Диска сейчас меняется
+                else c.Save(); // во время обмена настройки сохранит он сам
+                MarkFiles(); if (c.Auto) agent.Soon();
+            }
+            if (!now || c.OffTold) { Set(); return; }
+            Show("Не синхронизировать сессию?", v.Item.Title + "\n\nПри следующей синхронизации её копия на Диске уйдёт в корзину, и обмен прекратится на всех ПК. Если в её папке нет других синхронизируемых сессий, с Диска уйдут и файлы папки.\n\nСами сессии и файлы на ПК останутся. Включить обратно можно тем же значком.", false);
+            busy = false; OvBar.Visibility = Visibility.Collapsed;
+            OvButtons.Children.Add(Btn("Отмена", HideOverlay));
+            var ok = Btn("Выключить", () => { HideOverlay(); c.OffTold = true; Set(); });
+            ok.Style = (Style)FindResource("Primary"); ok.Padding = new Thickness(22, 8, 22, 8); ok.IsDefault = true;
+            OvButtons.Children.Add(ok); ok.Focus();
+        }
+
+        async void OnFiles(object s, RoutedEventArgs e)
+        {
+            if (busy || agent.Active || !(((FrameworkElement)s).DataContext is ItemVM v)) return;
+            var c = agent.Config; var keys = SameFolder(v.Item);
+            bool was = v.FilesOn; Show("Считаю файлы…", v.Item.Cwd, true);
+            KeyValuePair<int, long> size; string bad = null; int plain = 0;
+            try { size = await Task.Run(() => { plain = CloudSync.Showable(v.Item.Cwd); return CloudSync.Weigh(v.Item.Cwd); }); } catch (Exception x) when (Fs.IsIo(x)) { size = default; bad = x.Message; }
+            HideOverlay();
+            if (bad == null && (size.Key > CloudSync.MaxFiles || size.Value > CloudSync.MaxBytes)) bad = "Папка слишком большая. Предел: " + Fs.Size(CloudSync.MaxBytes) + " и " + CloudSync.MaxFiles + " файлов.";
+            if (bad != null && !was) { Result("Файлы не включены", bad); return; }
+
+            string at = keys.Select(k => c.Open.TryGetValue(k, out var id) ? id : null).FirstOrDefault(x => x != null);
+            bool open = at != null; foreach (var k in keys) if (c.OpenAsk.TryGetValue(k, out var ask)) open = ask;
+            Show(was ? "Файлы папки синхронизируются" : "Синхронизировать файлы папки?", v.Item.Cwd + (bad != null ? "\n" + bad : "\nФайлов: " + size.Key + ", размер: " + Fs.Size(size.Value)) + (keys.Count > 1 ? "\nСессий в этой папке: " + keys.Count : "") +
+                (was ? "" : "\n\nПравки, новые файлы и удаления будут переходить на другие ПК. Если файл изменили на двух ПК, останется новый, а второй сохранится в архиве.\n\nНе передаются .git, node_modules, venv и подобные папки."), false);
+            busy = false; OvBar.Visibility = Visibility.Collapsed; OpenPanel.Visibility = Visibility.Visible;
+            OpenCheck.IsChecked = open; OpenCheck.IsEnabled = open || plain <= CloudSync.MaxOpen;
+            OpenNote.Text = OpenCheck.IsEnabled ? "На Диске появится обычная папка. Её увидят Google и все, кому вы откроете доступ. Файлы с паролями, например .env, туда не попадут. Правки на Диске назад не передаются." : "Недоступно: файлов больше " + CloudSync.MaxOpen + ".";
+
+            bool Late() { HideOverlay(); if (!agent.Active) return false; Result("Идёт синхронизация", "Дождитесь её окончания и повторите."); return true; }
+            void Later(string title, string text) { c.Save(); MarkFiles(); if (c.Auto) agent.Apply(true); else Result(title, text + " при следующей синхронизации. Начать её можно кнопкой с облаком."); }
+            if (was && at != null) OvButtons.Children.Add(Btn("Открыть на Диске", () => Process.Start("https://drive.google.com/drive/folders/" + Uri.EscapeDataString(at))));
+            if (was) OvButtons.Children.Add(Btn("Не синхронизировать", () =>
+            {
+                if (Late()) return;
+                c.Files.ExceptWith(keys); c.FilesOff.UnionWith(keys); foreach (var k in keys) c.OpenAsk.Remove(k); c.Save(); MarkFiles();
+                Result("Файлы больше не синхронизируются", "На этом ПК обмен файлами папки выключен. Сами файлы остались на месте." + (at != null ? "\n\nОткрытая копия на Диске тоже осталась. Чтобы убрать её, удалите папку на Диске." : ""));
+            }));
+            OvButtons.Children.Add(Btn("Отмена", HideOverlay));
+            var ok = Btn(was ? "Сохранить" : "Включить", () =>
+            {
+                bool now = OpenCheck.IsChecked == true; if (Late()) return;
+                if (was && now == open) return;
+                var key = CloudSync.SessionKey(v.Item);
+                c.FilesOff.ExceptWith(keys); if (!was) c.Files.Add(key);
+                foreach (var k in keys) c.OpenAsk.Remove(k);
+                if (now != open || was) c.OpenAsk[key] = now;
+                if (!was) Later("Файлы включены", "Они уйдут на Диск");
+                else if (now) Later("Просмотр включён", "Папка появится на Диске");
+                else Later("Просмотр выключен", "Открытая копия переместится в корзину Диска");
+            });
+            ok.Style = (Style)FindResource("Primary"); ok.Padding = new Thickness(22, 8, 22, 8); ok.IsDefault = true;
+            OvButtons.Children.Add(ok); ok.Focus();
         }
 
         // ---------- подключение ----------

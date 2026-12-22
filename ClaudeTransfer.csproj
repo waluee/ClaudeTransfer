@@ -10,7 +10,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>AI Transfer</Product>
     <AssemblyTitle>AI Transfer</AssemblyTitle>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>

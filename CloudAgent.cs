@@ -60,12 +60,16 @@ namespace ClaudeTransfer
             want |= syncNow;
             timer.Start(); Changed?.Invoke();
         }
+        DateTime soon;
+        /// <summary>Синхронизирует через несколько секунд: человек может щёлкнуть несколько переключателей подряд.</summary>
+        public void Soon() => soon = DateTime.UtcNow.AddSeconds(4);
         static string Some(string p) => Fs.DirExists(p) ? p : null;
 
         async void Tick()
         {
             if (Active || Lost) return;
             var now = DateTime.UtcNow;
+            if (soon != default && now >= soon) { soon = default; want = true; }
             foreach (var f in written)
             {
                 var quiet = now - f.Value;

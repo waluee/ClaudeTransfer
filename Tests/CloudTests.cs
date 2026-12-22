@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -16,29 +17,35 @@ static partial class Tests
     /// <summary>Облако в памяти.</summary>
     class FakeCloud : ICloud
     {
-        public class F { public CloudFile Info; public byte[] Data; }
+        public class F { public CloudFile Info; public byte[] Data; public string Parent; }
         public List<F> Files = new List<F>(); public int Downloads, Fail;
-        public List<CloudFile> List(CancellationToken ct) => Files.Select(f => new CloudFile { Id = f.Info.Id, Name = f.Info.Name, Props = new Dictionary<string, string>(f.Info.Props) }).ToList();
-        public void Upload(string id, string name, IDictionary<string, string> props, string file, CancellationToken ct)
+        public List<CloudFile> List(CancellationToken ct) => Files.Where(f => f.Parent == null).Select(Copy).ToList();
+        static CloudFile Copy(F f) => new CloudFile { Id = f.Info.Id, Name = f.Info.Name, Props = new Dictionary<string, string>(f.Info.Props) };
+        public List<CloudFile> Tree(string place, CancellationToken ct) => Files.Where(f => f.Info.Prop("open") == place).Select(Copy).ToList();
+        public string MakeFolder(string parent, string name, IDictionary<string, string> props, CancellationToken ct) { var f = new F { Info = new CloudFile { Id = Guid.NewGuid().ToString(), Name = name, Props = new Dictionary<string, string>(props) }, Parent = parent }; Files.Add(f); return f.Info.Id; }
+        /// <summary>Открытая копия так, как её видно на Диске.</summary>
+        public string View() => string.Join(" ", Files.Where(f => f.Info.Prop("open") != null && f.Data != null).Select(f => Way(f) + "=" + Encoding.UTF8.GetString(f.Data)).OrderBy(x => x, StringComparer.Ordinal));
+        string Way(F f) => (f.Parent == null ? "" : Way(Files.First(x => x.Info.Id == f.Parent)) + "/") + f.Info.Name;
+        public void Upload(string id, string name, IDictionary<string, string> props, string file, CancellationToken ct, string parent = null, string mime = null)
         {
             if (Fail > 0) { Fail--; throw new CloudException("нет связи"); }
             var f = Files.FirstOrDefault(x => x.Info.Id == id);
-            if (f == null) Files.Add(f = new F { Info = new CloudFile { Id = Guid.NewGuid().ToString() } });
+            if (f == null) Files.Add(f = new F { Info = new CloudFile { Id = Guid.NewGuid().ToString() }, Parent = parent });
             f.Info.Name = name; f.Info.Props = new Dictionary<string, string>(props); f.Data = File.ReadAllBytes(file);
         }
         public void Download(string id, string file, CancellationToken ct) { Downloads++; File.WriteAllBytes(file, Files.First(x => x.Info.Id == id).Data); }
-        public void Trash(string id, CancellationToken ct) => Files.RemoveAll(x => x.Info.Id == id);
+        public void Trash(string id, CancellationToken ct) { foreach (var c in Files.Where(x => x.Parent == id).ToList()) Trash(c.Info.Id, ct); Files.RemoveAll(x => x.Info.Id == id); }
     }
 
     class Pc
     {
-        public string Home, Name, Key; public FakeCloud Cloud; public bool Busy; public CloudState State;
+        public string Home, Name, Key; public FakeCloud Cloud; public bool Busy; public CloudState State; public HashSet<string> Files = new HashSet<string>(), Off = new HashSet<string>(); public int Notes; public Dictionary<string, string> Open = new Dictionary<string, string>(); public Dictionary<string, bool> Ask = new Dictionary<string, bool>(), OffAsk = new Dictionary<string, bool>(); public HashSet<string> NoSync = new HashSet<string>();
         public Env Env => Env.Detect(Home);
         public CloudReport Sync()
         {
             State = CloudState.Load(Path.Combine(Home, "state.json")); // как после перезапуска программы
-            var r = new CloudSync(Env, Cloud, Key, State, true, a => Busy) { Device = Name }.Run();
-            Eq(r.Warnings.Count, 0, Name + ": замечания " + string.Join("; ", r.Warnings));
+            var r = new CloudSync(Env, Cloud, Key, State, true, a => Busy) { Device = Name, Files = Files, FilesOff = Off, Open = Open, OpenAsk = Ask, Off = NoSync, OffAsk = OffAsk }.Run();
+            Eq(r.Warnings.Count, Notes, Name + ": замечания " + string.Join("; ", r.Warnings));
             return r;
         }
         public string Talk(string id) => new SessionIndex(Env, Apps.Claude).File(id);
@@ -115,6 +122,119 @@ static partial class Tests
         Say(P(a, proj, S3), Rec(proj, "без связи")); cloud.Fail = 1; bool threw = false; try { a.Sync(); } catch (CloudException) { threw = true; } Ok(threw, "сбой связи виден"); Eq(a.Sync().Uploaded, 1, "после сбоя отправлено");
         Eq(CloudSync.CheckKey(cloud, key, default), null, "ключа ещё нет"); CloudSync.PutKey(cloud, key, default); Eq(CloudSync.CheckKey(cloud, key, default), true, "ключ подходит"); Eq(CloudSync.CheckKey(cloud, TransferKey.Generate(), default), false, "чужой ключ");
         Eq(a.Sync().Uploaded, 0, "файл ключа не мешает");
+    }
+
+    static void SessionFiles(string tmp)
+    {
+        var cloud = new FakeCloud(); var key = TransferKey.Generate(); int made = 0;
+        Pc New(string n) { var h = Path.Combine(tmp, "sf", n); FakeTarget(h); return new Pc { Home = h, Name = n, Key = key, Cloud = cloud }; }
+        Pc a = New("a"), b = New("b"), c = New("c"); string Dir(Pc x) => Path.Combine(x.Home, "work"); string F(Pc x, string rel) => Path.Combine(Dir(x), rel); string Get(Pc x, string rel) => Fs.FileExists(F(x, rel)) ? Fs.ReadText(F(x, rel)) : null;
+        void Set(Pc x, string rel, string text) { W(F(x, rel), text); File.SetLastWriteTimeUtc(Fs.Long(F(x, rel)), DateTime.UtcNow.AddMinutes(-60 + ++made)); }
+        List<string> Zips(Pc x, string mask) => Fs.Files(Path.Combine(x.Home, "AITransfer-backup", "cloud"), mask).ToList();
+        W(Path.Combine(a.Home, ".claude", "projects", Env.Slug(Dir(a)), S1 + ".jsonl"), Rec(Dir(a), "привет"));
+        Set(a, "main.py", "1"); Set(a, @"src\lib.py", "lib"); Set(a, @".git\config", "git"); Set(a, @"web\node_modules\x.js", "x"); Set(a, "old.txt", "old"); Set(a, "same.txt", "s");
+        var r = a.Sync(); Eq(r.FoldersSent, 0, "без разрешения файлы не уходят");
+        var k = CloudSync.SessionKey(new Scanner(a.Env).Scan().Single(i => i.Kind == Kinds.Cli)); a.Files.Add(k);
+        r = a.Sync(); Eq(r.FoldersSent, 1, "папка отправлена"); Eq(a.Sync().FoldersSent, 0, "повтор тихий"); Ok(cloud.Files.Where(f => f.Info.Props.ContainsKey("files")).All(f => !f.Info.Props.ContainsKey("rev") && f.Info.Props.All(p => Encoding.UTF8.GetByteCount(p.Key + p.Value) <= 124)), "версия 2.1 такие файлы пропускает");
+
+        r = b.Sync(); Eq(r.FilesGot, 4, "B получил файлы"); Eq(Get(b, @"src\lib.py"), "lib", "вложенный файл"); Ok(Get(b, @".git\config") == null && Get(b, @"web\node_modules\x.js") == null, "служебные папки не переданы"); Ok(b.Files.Count == 1, "на B включилось само"); r = b.Sync(); Eq(r.FoldersSent + r.FilesGot, 0, "повтор на B тихий");
+
+        // правка, новый файл и удаление на B; своя правка на A
+        Set(b, "main.py", "2"); Set(b, "new.txt", "n"); File.Delete(F(b, "old.txt")); Set(a, @"src\lib.py", "lib A"); b.Sync();
+        a.Busy = true; r = a.Sync(); Eq(Get(a, "main.py"), "1", "при открытом Claude файлы не трогаем"); Eq(r.Waiting.Values.Sum(), 1, "ждёт закрытия"); a.Busy = false;
+        r = a.Sync(); Eq(Get(a, "main.py"), "2", "правка пришла"); Eq(Get(a, "new.txt"), "n", "новый файл пришёл"); Eq(Get(a, "old.txt"), null, "удаление пришло"); Eq(Get(a, @"src\lib.py"), "lib A", "своя правка цела"); Eq(r.Clashes.Count, 0, "без конфликтов"); Eq(r.FoldersSent, 1, "слитое отправлено");
+        using (var z = ZipFile.OpenRead(Zips(a, "backup_files_*").Single())) Ok(z.GetEntry("old.txt") != null && z.GetEntry("main.py") != null, "прежние версии в архиве"); Eq(Get(a, @".git\config"), "git", "git не тронут");
+        b.Sync(); Eq(Get(b, @"src\lib.py"), "lib A", "правка A на B");
+
+        // один файл на двух ПК; удалили и изменили
+        Set(a, "main.py", "A3"); Set(b, "main.py", "B3"); File.Delete(F(a, "same.txt")); Set(b, "same.txt", "s2"); a.Sync(); r = b.Sync(); Eq(r.Clashes.Count, 1, "конфликт виден"); Eq(Get(b, "main.py"), "B3", "остался новый"); Eq(Get(b, "same.txt"), "s2", "изменённый важнее удалённого");
+        using (var z = ZipFile.OpenRead(Zips(b, "conflict_*").Single())) using (var s = new StreamReader(z.GetEntry("main.py").Open())) Eq(s.ReadToEnd(), "A3", "второй сохранён"); a.Sync(); Eq(Get(a, "main.py"), "B3", "сошлось"); Eq(Get(a, "same.txt"), "s2", "и второй файл");
+        r = b.Sync(); Eq(r.FoldersSent + r.FilesGot, 0, "дальше тихо");
+
+        // гонка: B отправил поверх A, не увидев его версию
+        var blob = cloud.Files.Single(f => f.Info.Props.ContainsKey("files")); var before = new FakeCloud.F { Info = new CloudFile { Id = blob.Info.Id, Name = blob.Info.Name, Props = blob.Info.Props }, Data = blob.Data };
+        Set(a, "race.txt", "A"); Set(a, "main.py", "A4"); a.Sync(); cloud.Files[cloud.Files.FindIndex(f => f.Info.Id == blob.Info.Id)] = before; Set(b, "b.txt", "B"); b.Sync(); a.Sync(); Eq(Get(a, "main.py"), "A4", "гонка не откатила правку"); Eq(Get(a, "race.txt"), "A", "и новый файл"); Eq(Get(a, "b.txt"), "B", "файл B пришёл"); b.Sync(); Eq(Get(b, "main.py"), "A4", "B догнал");
+
+        // пропала папка — не удаляем на Диске и на других
+        Directory.Move(Dir(b), Dir(b) + "-x"); b.Notes = 1; b.Sync(); b.Notes = 0; Eq(a.Sync().FilesGot, 0, "пропавшая папка не стёрла файлы"); Directory.Move(Dir(b) + "-x", Dir(b)); Eq(b.Sync().FilesGot, 0, "папка вернулась");
+
+        // на C в этой папке уже свои файлы
+        Set(c, "main.py", "моё"); r = c.Sync(); Eq(r.FilesAsk.Count, 1, "C спрашивает"); Eq(Get(c, "main.py"), "моё", "своё не тронуто"); c.Off.Add(k); Eq(c.Sync().FilesAsk.Count, 0, "выключено — не спрашивает"); c.Off.Clear(); c.Files.Add(k); r = c.Sync(); Eq(r.Clashes.Count, 1, "первое слияние"); Eq(Get(c, "main.py"), "моё", "новее осталось"); Eq(Get(c, "race.txt"), "A", "остальное пришло"); Ok(Zips(c, "conflict_*").Count == 1, "вторая версия в архиве");
+
+        // папки, которые нельзя
+        var e = a.Env; foreach (var bad in new[] { a.Home, Path.GetDirectoryName(a.Home), @"C:\", e.ClaudeDir, Path.Combine(a.Home, "Desktop"), Path.Combine(e.DataRoot, "scratch-workspaces", "x"), @"C:\Windows\Temp", null }) Ok(!CloudSync.CanSync(e, bad), "нельзя: " + bad); Ok(CloudSync.CanSync(e, Dir(a)), "проект можно"); Eq(CloudSync.Weigh(Dir(a)).Key, 6, "подсчёт файлов");
+
+        // оба включили одну папку одновременно
+        FakeCloud c1 = new FakeCloud(), c2 = new FakeCloud(); Pc p = New("p"), q = New("q"); p.Cloud = c1; q.Cloud = c2;
+        foreach (var x in new[] { p, q }) { W(Path.Combine(x.Home, ".claude", "projects", Env.Slug(Dir(x)), S1 + ".jsonl"), "{\"type\":\"user\",\"uuid\":\"" + S2 + "\",\"cwd\":\"" + J(Dir(x)) + "\",\"message\":{\"role\":\"user\",\"content\":\"q\"}}\n"); Set(x, x.Name + ".txt", x.Name); x.Files.Add(k); x.Sync(); }
+        c1.Files.AddRange(c2.Files); q.Cloud = c1; p.Sync(); q.Sync(); p.Sync(); q.Sync(); Eq(c1.Files.Count(f => f.Info.Props.ContainsKey("files")), 1, "одна папка на Диске"); foreach (var x in new[] { p, q }) Ok(Get(x, "p.txt") == "p" && Get(x, "q.txt") == "q", x.Name + ": файлы обоих"); r = p.Sync(); Eq(r.FoldersSent + r.FilesGot, 0, "папки сошлись");
+
+        OpenCopy(tmp, k); Excluded(tmp);
+
+        // чужой путь наружу
+        var hub = cloud.Files.Single(f => f.Info.Props.ContainsKey("files")); var t = Path.Combine(tmp, "evil.bin");
+        using (var fs = File.Create(t)) using (var enc = new EncryptStream(fs, key)) { using (var z = new ZipArchive(enc, ZipArchiveMode.Create, true)) { using (var w = new StreamWriter(z.CreateEntry("files.json").Open())) w.Write("{\"Rev\":\"z\",\"Past\":[],\"Files\":{\"..\\\\evil.txt\":{\"H\":\"h\",\"S\":1,\"T\":1}}}"); using (var w = new StreamWriter(z.CreateEntry("f/../evil.txt").Open())) w.Write("x"); } enc.Complete(); }
+        hub.Data = File.ReadAllBytes(t); hub.Info.Props["frev"] = "z"; a.Notes = 1; a.Sync(); Ok(!File.Exists(Path.Combine(a.Home, "evil.txt")) && Get(a, "main.py") != null, "наружу ничего не записано");
+    }
+
+    static void Excluded(string tmp)
+    {
+        var web = new FakeCloud(); var key = TransferKey.Generate();
+        Pc New(string n) { var h = Path.Combine(tmp, "off", n); FakeTarget(h); return new Pc { Home = h, Name = n, Key = key, Cloud = web }; }
+        Pc a = New("a"), b = New("b"), c = New("c"); string dir = Path.Combine(a.Home, "work"), one = Path.Combine(a.Home, ".claude", "projects", Env.Slug(dir), S1 + ".jsonl"), two = one.Replace(S1, S2);
+        W(one, Rec(dir, "первая")); W(two, Rec(dir, "вторая")); W(Path.Combine(dir, "f.txt"), "f");
+        string Key(string id) => CloudSync.SessionKey(new Scanner(a.Env).Scan().Single(i => i.Kind == Kinds.Cli && i.Id.Contains(id))); string k1 = Key(S1), k2 = Key(S2);
+        int Units(string k) => web.Files.Count(f => f.Info.Prop("rev") != null && f.Info.Prop("unit") == k); int Marks() => web.Files.Count(f => f.Info.Prop("off") != null); int Packs() => web.Files.Count(f => f.Info.Prop("files") != null || f.Info.Prop("open") != null);
+
+        // выключена до первого обмена: на Диск не попадает ни разу
+        a.OffAsk[k1] = true; web.Fail = 1; try { a.Sync(); } catch (CloudException) { } Ok(a.OffAsk.Count == 1 && Units(k1) == 0, "после обрыва выключение не забыто");
+        a.Sync(); Eq(Units(k1), 0, "выключенная не отправлена"); Eq(Units(k2), 1, "остальные отправлены"); Eq(Marks(), 1, "метка на Диске"); Ok(a.NoSync.Contains(k1) && a.OffAsk.Count == 0, "выключение применено");
+        b.Sync(); Eq(b.Talk(S1), null, "на другой ПК не пришла"); Ok(b.Talk(S2) != null, "вторая пришла"); Ok(b.NoSync.Contains(k1), "другой ПК знает");
+        File.AppendAllText(one, Rec(dir, "ещё")); Eq(a.Sync().Uploaded, 0, "новые ответы не уходят");
+        // новая сессия синхронизируется сама
+        var three = one.Replace(S1, "33333333-3333-4333-8333-333333333333"); W(three, Rec(dir, "третья")); Eq(a.Sync().Uploaded, 1, "новая ушла сама");
+        // включили обратно
+        a.OffAsk[k1] = false; Eq(a.Sync().Uploaded, 1, "снова отправлена"); Eq(Marks(), 0, "метки нет"); b.Sync(); Eq(File.ReadAllLines(b.Talk(S1)).Length, 2, "пришла целиком"); Eq(b.NoSync.Count, 0, "другой ПК включил");
+
+        // выключили на другом ПК: копия с Диска уходит, сессии на местах, обратно никто не грузит
+        b.OffAsk[k1] = true; var r = b.Sync(); Eq(r.Removed, 1, "убрана с Диска"); File.AppendAllText(one, Rec(dir, "правка A")); a.Sync(); b.Sync(); c.Sync(); Eq(Units(k1), 0, "никто не вернул"); Ok(File.Exists(one) && b.Talk(S1) != null, "сессии на ПК целы"); Eq(c.Talk(S1), null, "третий ПК не получил");
+        // другой ПК успел отправить, не увидев метку
+        web.Files.Add(new FakeCloud.F { Info = new CloudFile { Id = "late", Name = "x", Props = new Dictionary<string, string> { ["unit"] = k1, ["rev"] = "r", ["app"] = Apps.Claude, ["kind"] = Kinds.Cli } }, Data = new byte[1] }); a.Sync(); Eq(Units(k1), 0, "опоздавшая копия убрана");
+        // продолжили на обоих, пока было выключено
+        File.AppendAllText(b.Talk(S1), Rec(Path.Combine(b.Home, "work"), "правка B")); a.OffAsk[k1] = false; a.Sync(); r = b.Sync(); Eq(r.Forks.Count, 1, "после включения сохранены обе версии"); a.Sync(); b.Sync(); r = a.Sync(); Eq(r.Uploaded + r.Downloaded, 0, "сошлось");
+
+        // файлы папки общие для сессий
+        a.Files.Add(k1); a.Ask[k1] = true; a.Sync(); Ok(Packs() > 1, "файлы и открытая копия на Диске");
+        a.OffAsk[k1] = true; a.Sync(); Ok(Packs() > 1, "в папке есть другие сессии, файлы остались"); W(Path.Combine(dir, "f.txt"), "f2"); Eq(a.Sync().FoldersSent, 1, "и обмениваются");
+        foreach (var i in new Scanner(a.Env).Scan().Where(i => i.Kind == Kinds.Cli)) a.OffAsk[CloudSync.SessionKey(i)] = true;
+        a.Sync(); Eq(Packs(), 0, "выключены все: файлы убраны"); a.Sync(); b.Sync(); a.Sync(); Eq(Packs(), 0, "и не вернулись"); Eq(Fs.ReadText(Path.Combine(dir, "f.txt")), "f2", "файлы на ПК целы");
+        Eq(web.Files.Count(f => f.Info.Prop("rev") != null && f.Info.Prop("kind") != "extra"), 0, "сессий на Диске нет");
+    }
+
+    static void OpenCopy(string tmp, string k)
+    {
+        int made = 0; var web = new FakeCloud(); var key = TransferKey.Generate();
+        Pc New(string n) { var h = Path.Combine(tmp, "open", n); FakeTarget(h); return new Pc { Home = h, Name = n, Key = key, Cloud = web }; }
+        Pc a = New("a"), b = New("b"); string F(Pc x, string rel) => Path.Combine(x.Home, "work", rel); string Get(Pc x, string rel) => Fs.FileExists(F(x, rel)) ? Fs.ReadText(F(x, rel)) : null;
+        void Set(Pc x, string rel, string text) { W(F(x, rel), text); File.SetLastWriteTimeUtc(Fs.Long(F(x, rel)), DateTime.UtcNow.AddMinutes(-60 + ++made)); }
+        int Count(string prop) => web.Files.Count(f => f.Info.Prop(prop) != null);
+        var dir = Path.Combine(a.Home, "work"); W(Path.Combine(a.Home, ".claude", "projects", Env.Slug(dir), S1 + ".jsonl"), Rec(dir, "привет"));
+        Set(a, "a.txt", "1"); Set(a, @"out\r\отчёт.md", "r"); Set(a, ".env", "SECRET"); Set(a, "empty.txt", ""); a.Files.Add(k);
+        a.Sync(); Eq(Count("open"), 0, "без галочки открытых файлов нет");
+        a.Ask[k] = true; var r = a.Sync(); Eq(web.View(), "work/a.txt=1 work/empty.txt= work/out/r/отчёт.md=r", "копия на Диске, без .env"); Eq(r.Shown, 3, "выложено"); Ok(a.Ask.Count == 0 && a.Open.ContainsKey(k), "включено");
+        Ok(web.Files.All(f => f.Info.Props.All(p => Encoding.UTF8.GetByteCount(p.Key + p.Value) <= 124)), "пометки влезают"); Eq(a.Sync().Shown, 0, "повтор тихий");
+        r = b.Sync(); Eq(Get(b, ".env"), "SECRET", "на другой ПК .env пришёл"); Ok(b.Open.ContainsKey(k), "другой ПК знает о копии"); Eq(r.Shown, 0, "и не выкладывает заново"); Eq(Count("root"), 1, "копия одна");
+        Set(b, "a.txt", "2"); File.Delete(F(b, @"out\r\отчёт.md")); Set(b, "empty.txt", "e"); b.Sync(); Eq(web.View(), "work/a.txt=2 work/empty.txt=e", "другой ПК обновил копию"); Eq(Count("open"), 3, "пустые папки убраны");
+
+        // на Диске файл удалили и поправили
+        a.Sync(); web.Files.RemoveAll(f => f.Info.Name == "empty.txt"); web.Files.First(f => f.Info.Name == "a.txt").Data = new byte[] { 57 }; a.Sync(); Eq(web.View(), "work/a.txt=9 work/empty.txt=e", "удалённое вернулось"); Eq(Get(a, "a.txt"), "2", "правка на Диске не попала на ПК"); Set(a, "a.txt", "3"); a.Sync(); Eq(web.View(), "work/a.txt=3 work/empty.txt=e", "следующая правка перекрыла");
+        // обрыв посреди выкладки
+        Set(a, "c.txt", "c"); Set(a, "d.txt", "d"); a.Sync(); web.Files.RemoveAll(f => f.Info.Name == "c.txt" || f.Info.Name == "d.txt"); web.Fail = 1; bool broke = false; try { a.Sync(); } catch (CloudException) { broke = true; } Ok(broke, "обрыв виден"); a.Sync(); Eq(web.View(), "work/a.txt=3 work/c.txt=c work/d.txt=d work/empty.txt=e", "после обрыва продолжено");
+        web.MakeFolder(null, "work", new Dictionary<string, string> { ["open"] = web.Files.First(f => f.Info.Prop("root") != null).Info.Prop("open"), ["root"] = "1" }, default); a.Sync(); Eq(Count("root"), 1, "лишняя копия убрана");
+
+        b.Ask[k] = false; b.Sync(); Eq(Count("open"), 0, "копия убрана"); a.Sync(); Ok(a.Open.Count == 0 && Count("open") == 0, "и не вернулась"); Eq(Get(a, "a.txt"), "3", "файлы на ПК целы"); Eq(Get(b, "a.txt"), "3", "и на другом");
+        foreach (var x in new[] { ".env", @"x\.env.local", "prod.env", "k.pem", "id_rsa", @".ssh\config", "client_secret_1.json" }) Ok(CloudSync.Secret(x), "секрет: " + x);
+        foreach (var x in new[] { "main.py", "keys.md", "environment.txt" }) Ok(!CloudSync.Secret(x), "не секрет: " + x);
     }
 
     /// <summary>Два ПК одновременно впервые отправили одну и ту же сессию.</summary>

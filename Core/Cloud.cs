@@ -20,6 +20,13 @@ namespace ClaudeTransfer.Core
         public bool OnSchedule, OnReply, Extras = true;
         /// <summary>Минуты между синхронизациями; 0 — раз в день во время At.</summary>
         public int Every = 15;
+        /// <summary>Сессии, вместе с которыми идут файлы папки, и те, где это выключили.</summary>
+        public HashSet<string> Files = new HashSet<string>(), FilesOff = new HashSet<string>();
+        /// <summary>Папки с открытой копией на Диске и ещё не применённые переключения.</summary>
+        public Dictionary<string, string> Open = new Dictionary<string, string>();
+        public Dictionary<string, bool> OpenAsk = new Dictionary<string, bool>();
+        /// <summary>Сессии, выключенные для Диска, и ещё не применённые переключения. OffTold — объяснение уже показано.</summary>
+        public HashSet<string> Off = new HashSet<string>(); public Dictionary<string, bool> OffAsk = new Dictionary<string, bool>(); public bool OffTold;
         public DateTime Last; // последняя попытка, UTC
         [JsonIgnore] public string Dir;
 
@@ -57,7 +64,7 @@ namespace ClaudeTransfer.Core
 
         public void Forget()
         {
-            Client = Secret = Refresh = Key = Email = null; OnReply = OnSchedule = false; Last = default;
+            Client = Secret = Refresh = Key = Email = null; OnReply = OnSchedule = false; Last = default; Files.Clear(); FilesOff.Clear(); Open.Clear(); OpenAsk.Clear(); Off.Clear(); OffAsk.Clear();
             Save(); ForgetState();
         }
         /// <summary>Нужно и при смене Диска: прежние метки версий к новому не относятся.</summary>
@@ -72,6 +79,8 @@ namespace ClaudeTransfer.Core
     public class CloudState
     {
         public class Entry { public string Fp, Rev, Origin; public List<string> Over; }
+        public class DirEntry { public string Rev; public List<string> Past; public Dictionary<string, FileMark> Files; }
+        public Dictionary<string, DirEntry> Dirs = new Dictionary<string, DirEntry>();
         public Dictionary<string, Entry> Units = new Dictionary<string, Entry>();
         [JsonIgnore] public string File;
         public static CloudState Load(string file)
@@ -87,7 +96,10 @@ namespace ClaudeTransfer.Core
 
     public class CloudReport
     {
-        public int Uploaded, Downloaded, NeedApp;
+        public int Uploaded, Downloaded, NeedApp, FoldersSent, FilesGot, Shown, Removed;
+        /// <summary>Файлы, изменённые на двух ПК, и папки, файлы которых ждут разрешения на этом ПК.</summary>
+        public List<string> Clashes = new List<string>(), FilesAsk = new List<string>();
+        public string Conflicts;
         /// <summary>Программы, которые нужно закрыть, чтобы принять изменения. Значение — сколько изменений ждёт.</summary>
         public Dictionary<string, int> Waiting = new Dictionary<string, int>();
         public List<string> Forks = new List<string>(), Warnings = new List<string>();
@@ -101,7 +113,7 @@ namespace ClaudeTransfer.Core
     /// Обмен через облако. Каждая сессия — отдельный зашифрованный файл, у каждой загрузки своя метка версии.
     /// Ничего не теряется: если сессию продолжили на двух ПК, вторая версия становится отдельной сессией. Удаления не передаются.
     /// </summary>
-    public class CloudSync
+    public partial class CloudSync
     {
         readonly Env env; readonly ICloud cloud; readonly string key; readonly CloudState state; readonly bool extras;
         readonly Func<string, bool> running; readonly IProgress<Progress> progress; readonly CancellationToken ct;
@@ -138,6 +150,7 @@ namespace ClaudeTransfer.Core
 
         // ---------- что синхронизируем ----------
 
+        Dictionary<string, Unit> units;
         class Unit { public string Key, Fp; public Item Item; }
 
         static string Hash(string s) { using (var h = SHA256.Create()) return string.Concat(h.ComputeHash(Encoding.UTF8.GetBytes(s)).Take(16).Select(b => b.ToString("x2"))); }
@@ -238,8 +251,10 @@ namespace ClaudeTransfer.Core
             Directory.CreateDirectory(tmp);
             try
             {
+                Exclude();
                 // Повтор нужен, только если два ПК одновременно создали файл одной сессии
                 for (int n = 0; n < 6; n++) { rep.Again = false; rep.Waiting.Clear(); rep.NeedApp = 0; Pass(); if (!rep.Again) break; }
+                Folders(); Excluded();
             }
             finally { try { Directory.Delete(tmp, true); } catch (Exception e) when (Fs.IsIo(e)) { } }
             Prune();
@@ -251,8 +266,8 @@ namespace ClaudeTransfer.Core
         void Pass()
         {
             progress?.Report(new Progress { Text = "Смотрю, что изменилось…" });
-            var remote = cloud.List(ct).Where(f => f.Prop("rev") != null).ToLookup(f => f.Prop("unit"));
-            var mine = Scan();
+            var remote = cloud.List(ct).Where(f => f.Prop("rev") != null && !off.Contains(f.Prop("unit") ?? "")).ToLookup(f => f.Prop("unit"));
+            var whole = Scan(); var mine = Live(whole);
             var put = new HashSet<string>(); var got = new Dictionary<string, CloudState.Entry>(); var steps = new List<Step>();
 
             foreach (var k in mine.Keys.Union(remote.Select(g => g.Key)))
@@ -276,7 +291,8 @@ namespace ClaudeTransfer.Core
                 catch (Exception e) when (Soft(e)) { rep.Warnings.Add(steps[n].Title + ": " + e.Message); put.Remove(steps[n].Key); }
             }
 
-            if (steps.Count > 0) mine = Scan(); // файлы на диске уже другие
+            if (steps.Count > 0) mine = Live(whole = Scan()); // файлы на диске уже другие
+            units = whole;
             foreach (var g in got)
                 if (mine.TryGetValue(g.Key, out var u)) { g.Value.Fp = put.Contains(g.Key) ? null : u.Fp; state.Units[g.Key] = g.Value; }
             if (got.Count > 0) state.Save();
@@ -437,7 +453,7 @@ namespace ClaudeTransfer.Core
                         var ok = CheckKey(g, key, ct);
                         if (ok == false) throw new CloudAuthException("Ключ на Диске изменился. Подключите Диск снова.");
                         if (ok == null) PutKey(g, key, ct); // папку на Диске удалили — заводим заново
-                        return new CloudSync(env, g, key, CloudState.Load(Path.Combine(cfg.Dir, "cloud-state.json")), cfg.Extras, running, progress, ct).Run();
+                        return new CloudSync(env, g, key, CloudState.Load(Path.Combine(cfg.Dir, "cloud-state.json")), cfg.Extras, running, progress, ct) { Files = cfg.Files, FilesOff = cfg.FilesOff, Open = cfg.Open, OpenAsk = cfg.OpenAsk, Off = cfg.Off, OffAsk = cfg.OffAsk }.Run();
                     }
                 }
                 finally { one.ReleaseMutex(); }

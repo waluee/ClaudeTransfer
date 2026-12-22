@@ -32,7 +32,11 @@ namespace ClaudeTransfer.Core
         /// <summary>Файлы хаба, сначала созданные раньше.</summary>
         List<CloudFile> List(CancellationToken ct);
         /// <summary>Создаёт файл или заменяет существующий (id задан).</summary>
-        void Upload(string id, string name, IDictionary<string, string> props, string file, CancellationToken ct);
+        void Upload(string id, string name, IDictionary<string, string> props, string file, CancellationToken ct, string parent = null, string mime = "application/octet-stream");
+        /// <summary>Все файлы и папки открытой копии, на любой глубине.</summary>
+        List<CloudFile> Tree(string place, CancellationToken ct);
+        /// <summary>Создаёт папку в хабе или внутри parent.</summary>
+        string MakeFolder(string parent, string name, IDictionary<string, string> props, CancellationToken ct);
         void Download(string id, string file, CancellationToken ct);
         void Trash(string id, CancellationToken ct);
     }
@@ -233,23 +237,37 @@ namespace ClaudeTransfer.Core
         public List<CloudFile> List(CancellationToken ct)
         {
             folder = null; // папку могли удалить на другом устройстве
-            return Query("trashed=false and '" + Folder(ct) + "' in parents", ct).Select(j => new CloudFile { Id = j.Str("id"), Name = j.Str("name"),
+            return Files(Query("trashed=false and '" + Folder(ct) + "' in parents", ct));
+        }
+        static List<CloudFile> Files(List<JObject> l) => l.Select(j => new CloudFile { Id = j.Str("id"), Name = j.Str("name"),
                 Props = (j["appProperties"] as JObject)?.Properties().ToDictionary(p => p.Name, p => (string)p.Value) ?? new Dictionary<string, string>() }).ToList();
+
+        public List<CloudFile> Tree(string place, CancellationToken ct) => Files(Query("trashed=false and appProperties has { key='open' and value='" + place + "' }", ct));
+
+        public string MakeFolder(string parent, string name, IDictionary<string, string> props, CancellationToken ct)
+        {
+            var meta = new JObject { ["name"] = name, ["mimeType"] = "application/vnd.google-apps.folder", ["parents"] = new JArray(parent ?? Folder(ct)), ["appProperties"] = JObject.FromObject(props) };
+            using (var r = Send(() => new HttpRequestMessage(HttpMethod.Post, urls.Api + "/drive/v3/files?fields=id") { Content = Body(meta) }, ct)) return Json(r).Str("id");
         }
 
-        public void Upload(string id, string name, IDictionary<string, string> props, string file, CancellationToken ct)
+        public void Upload(string id, string name, IDictionary<string, string> props, string file, CancellationToken ct, string parent = null, string mime = "application/octet-stream")
         {
             var meta = new JObject { ["name"] = name, ["appProperties"] = JObject.FromObject(props) };
-            if (id == null) meta["parents"] = new JArray(Folder(ct));
+            if (id == null) meta["parents"] = new JArray(parent ?? Folder(ct));
             long size = new FileInfo(file).Length;
+            if (id == null && size == 0) // пустому файлу хватает описания
+            {
+                meta["mimeType"] = mime;
+                using (Send(() => new HttpRequestMessage(HttpMethod.Post, urls.Api + "/drive/v3/files?fields=id") { Content = Body(meta) }, ct)) return;
+            }
             Uri at;
             using (var r = Send(() =>
             {
                 var q = new HttpRequestMessage(id == null ? HttpMethod.Post : new HttpMethod("PATCH"), urls.Api + "/upload/drive/v3/files" + (id == null ? "" : "/" + id) + "?uploadType=resumable&fields=id") { Content = Body(meta) };
-                q.Headers.Add("X-Upload-Content-Type", "application/octet-stream"); q.Headers.Add("X-Upload-Content-Length", size.ToString());
+                q.Headers.Add("X-Upload-Content-Type", mime); q.Headers.Add("X-Upload-Content-Length", size.ToString());
                 return q;
             }, ct)) at = r.Headers.Location ?? throw new CloudException("Google Диск не принял файл.");
-            using (Send(() => new HttpRequestMessage(HttpMethod.Put, at) { Content = new StreamContent(File.OpenRead(file), 1 << 17) { Headers = { ContentType = new MediaTypeHeaderValue("application/octet-stream") } } }, ct)) { }
+            using (Send(() => new HttpRequestMessage(HttpMethod.Put, at) { Content = new StreamContent(File.OpenRead(file), 1 << 17) { Headers = { ContentType = new MediaTypeHeaderValue(mime) } } }, ct)) { }
         }
 
         public void Download(string id, string file, CancellationToken ct)

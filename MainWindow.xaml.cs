@@ -169,7 +169,7 @@ namespace ClaudeTransfer
         void ApplyMode()
         {
             Paint();
-            exp.Load(mode == Apps.Gpt ? gpt : claude, true, i => !i.Optional);
+            exp.Load(mode == Apps.Gpt ? gpt : claude, true, i => !i.Optional); MarkFiles();
             UpdateBanner();
         }
 
@@ -618,7 +618,7 @@ namespace ClaudeTransfer
         {
             busy = true;
             if (!endless || shown) Fade();
-            KeyPanel.Visibility = Visibility.Collapsed; KeyBox.Text = "";
+            KeyPanel.Visibility = OpenPanel.Visibility = Visibility.Collapsed; KeyBox.Text = "";
             OvTitle.Text = title; OvText.Text = text; OvButtons.Children.Clear();
             OvBar.Visibility = Visibility.Visible; OvBar.IsIndeterminate = endless; OvBar.Value = 0;
             Overlay.Visibility = Visibility.Visible; Overlay.IsHitTestVisible = true;

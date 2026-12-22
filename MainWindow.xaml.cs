@@ -9,6 +9,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using ClaudeTransfer.Core;
 
 namespace ClaudeTransfer
@@ -17,27 +20,37 @@ namespace ClaudeTransfer
     {
         readonly string home; // задан только при проверке программы на другом профиле
         readonly string savePath;
-        string dataPick, codePick, scanError;
+        string dataPick, codePick, codexPick, scanError;
+        string mode = Apps.Claude;
+        List<Item> claude = new List<Item>(), gpt = new List<Item>();
+        Sync.Plan plan;
         Env env;
         Archive archive;
         bool busy, filling;
         CancellationTokenSource cts;
-        readonly PickerVM exp = new PickerVM(), imp = new PickerVM();
+        readonly PickerVM exp = new PickerVM(), imp = new PickerVM(), syn = new PickerVM();
         readonly ObservableCollection<FolderVM> folders = new ObservableCollection<FolderVM>();
 
         public MainWindow(string home, string open, string save = null)
         {
             this.home = home; savePath = home == null ? null : save;
             InitializeComponent();
-            ExportPicker.Content = exp; ImportPicker.Content = imp; FolderList.ItemsSource = folders;
+            // Обводка нужна только тем, кто ходит по окну клавишей Tab. При работе мышью её нет
+            PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Tab) Resources["FocusLine"] = Resources["Accent"]; };
+            PreviewMouseDown += (_, e) => Resources["FocusLine"] = Brushes.Transparent;
+            fader = new Fader(this); wait.Tick += (_, e) => Reveal();
+            foreach (var k in ThemeKeys) Resources[k] = new SolidColorBrush(((SolidColorBrush)Resources[k]).Color); // незамороженную кисть можно перекрасить, не обходя всё окно
+            ExportPicker.Content = exp; ImportPicker.Content = imp; SyncPicker.Content = syn; FolderList.ItemsSource = folders;
             OnEncrypt(null, null);
             exp.Changed += () => { ExportSum.Text = exp.Summary; ExportBtn.IsEnabled = exp.Selected.Count > 0; };
             imp.Changed += OnImportSelection;
+            syn.Changed += () => { SyncSum.Text = syn.Summary; SyncBtn.IsEnabled = syn.Selected.Count > 0; };
             Closing += (_, e) => { if (busy) { e.Cancel = true; cts?.Cancel(); } else if (!MayLoseKey()) e.Cancel = true; };
             Closed += (_, e) => archive?.Dispose();
             Loaded += async (_, e) =>
             {
                 await Rescan();
+                if (claude.All(i => i.Optional) && gpt.Count > 0) ModeGpt.IsChecked = true;
                 if (open != null) { TabImport.IsChecked = true; await Open(open); }
             };
         }
@@ -47,47 +60,242 @@ namespace ClaudeTransfer
         async Task Rescan()
         {
             if (busy) return;
-            Show("Ищу данные Claude…", "", true);
+            Show("Ищу данные Claude и ChatGPT…", "", true);
             var status = new Progress<string>(s => { if (busy) OvText.Text = s; });
-            List<Item> items = null;
+            claude = gpt = new List<Item>(); plan = null;
             try
             {
-                items = await Task.Run(() => { env = Env.Detect(home, dataPick, codePick); return new Scanner(env).Scan(((IProgress<string>)status).Report); });
+                var both = await Task.Run(() =>
+                {
+                    env = Env.Detect(home, dataPick, codePick, codexPick);
+                    var other = Task.Run(() => new CodexScanner(env).Scan());
+                    return new[] { new Scanner(env).Scan(((IProgress<string>)status).Report), other.Result };
+                });
+                claude = both[0]; gpt = both[1];
                 scanError = null;
             }
-            catch (Exception e) { scanError = e.Message; }
+            catch (Exception e) { scanError = (e is AggregateException a ? a.InnerException : e).Message; }
             HideOverlay();
             filling = true;
             DataBox.ItemsSource = env.DataRoots; DataBox.SelectedItem = env.DataRoots.FirstOrDefault(x => x.Equals(env.DataRoot, StringComparison.OrdinalIgnoreCase));
             CodeBox.ItemsSource = env.ClaudeDirs; CodeBox.SelectedItem = env.ClaudeDirs.FirstOrDefault(x => x.Equals(env.ClaudeDir, StringComparison.OrdinalIgnoreCase));
+            CodexBox.ItemsSource = env.CodexDirs; CodexBox.SelectedItem = env.CodexDirs.FirstOrDefault(x => x.Equals(env.CodexDir, StringComparison.OrdinalIgnoreCase));
             filling = false;
-            bool unsure = env.DataRoots.Count != 1 || env.ClaudeDirs.Count > 1;
-            WhereText.Text = env.DataRoots.Count > 1 || env.ClaudeDirs.Count > 1 ? "Найдено несколько мест с данными Claude. Выбрано то, которым пользовались последним." :
-                env.DataRoot == null ? "Данные приложения Claude не найдены автоматически. Если они лежат в необычном месте, укажите папку." : "Папки найдены автоматически. Если нужны другие, укажите их здесь.";
-            if (unsure) WherePanel.Visibility = Visibility.Visible;
-            exp.Load(items ?? new List<Item>(), true, i => !i.Optional);
-            UpdateBanner();
+            bool several = env.DataRoots.Count > 1 || env.ClaudeDirs.Count > 1 || env.CodexDirs.Count > 1;
+            WhereText.Text = several ? "Найдено несколько мест с данными. Выбрано то, которым пользовались последним." :
+                env.DataRoot == null || !env.HasCodex ? "Показаны папки, найденные автоматически. Если данные лежат в необычном месте, укажите папку." : "Папки найдены автоматически. Если нужны другие, укажите их здесь.";
+            if (several) Expand(WherePanel, true);
+            AllNote.Text = "Claude: " + Count(claude) + ", ChatGPT: " + Count(gpt) + ". На другом ПК программа сама разложит их по местам. Файл содержит вашу переписку.";
+            ApplyMode();
             if (archive != null) LoadFolders();
+            if (TabSync.IsChecked == true) await BuildPlan();
         }
+
+        static string Count(List<Item> l) { int n = l.Count(i => !i.Optional); return n + (n % 10 == 1 && n % 100 != 11 ? " объект" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 > 20) ? " объекта" : " объектов"); }
+
+        // ---------- режим Claude или ChatGPT ----------
+
+        static readonly Dictionary<string, string[]> Themes = new Dictionary<string, string[]>
+        {
+            //                        Bg         Veil         Ink        Muted      Line       Hover        Accent     AccentDark Warn
+            [Apps.Claude] = new[] { "#F6F5F1", "#99F6F5F1", "#23211E", "#6B675F", "#DEDBD2", "#14A8482A", "#A8482A", "#8C3A20", "#FBF0D9" },
+            [Apps.Gpt] = new[] { "#F2F6F5", "#99F2F6F5", "#14201C", "#55645E", "#D2DDD9", "#140B7A5E", "#0B7A5E", "#07604A", "#E3F3E6" },
+            ["sync"] = new[] { "#F3F4F5", "#99F3F4F5", "#22262A", "#5F666D", "#D9DCDF", "#144A5058", "#4F565E", "#3B4148", "#E9EBED" }
+        };
+
+        static readonly string[] ThemeKeys = { "Bg", "Veil", "Ink", "Muted", "Line", "Hover", "Accent", "AccentDark", "Warn" };
+
+        /// <summary>Цвета и фон: Claude, ChatGPT или нейтральная тема синхронизации.</summary>
+        void Paint()
+        {
+            bool sync = TabSync.IsChecked == true;
+            var t = Themes[sync ? "sync" : mode];
+            if (painted != t)
+                for (int n = 0; n < ThemeKeys.Length; n++)
+                {
+                    var c = (Color)ColorConverter.ConvertFromString(t[n]);
+                    if (Resources[ThemeKeys[n]] is SolidColorBrush b && !b.IsFrozen) b.Color = c; else Resources[ThemeKeys[n]] = new SolidColorBrush(c);
+                }
+            painted = t;
+            if (sync) BackSync.Source = BackArt("sync" + WayBox.SelectedIndex); else BackLogo.Source = BackArt(mode);
+            BackSync.Visibility = sync ? Visibility.Visible : Visibility.Collapsed; BackLogo.Visibility = sync ? Visibility.Collapsed : Visibility.Visible;
+            ModeBar.IsEnabled = !sync; ModeBar.Opacity = sync ? 0.45 : 1;
+        }
+        string[] painted;
+
+        readonly Dictionary<string, ImageSource> art = new Dictionary<string, ImageSource>();
+
+        /// <summary>Фон рисуется один раз в картинку: логотип или оба логотипа со стрелкой направления.</summary>
+        ImageSource BackArt(string name)
+        {
+            if (art.TryGetValue(name, out var ready)) return ready;
+            bool sync = name.StartsWith("sync");
+            double w = sync ? 900 : 760, h = sync ? 560 : 760, k = VisualTreeHelper.GetDpi(this).DpiScaleX * (sync ? 1.25 : 1);
+            var v = new DrawingVisual();
+            using (var d = v.RenderOpen())
+            {
+                Brush Fill(string color, double alpha) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)) { Opacity = alpha };
+                void Logo(string key, Brush fill, double x, double y, double size)
+                {
+                    var g = (Geometry)FindResource(key); var r = g.Bounds; double z = size / Math.Max(r.Width, r.Height);
+                    d.PushTransform(new MatrixTransform(z, 0, 0, z, x + (size - r.Width * z) / 2 - r.X * z, y + (size - r.Height * z) / 2 - r.Y * z)); d.DrawGeometry(fill, null, g); d.Pop();
+                }
+                if (name == Apps.Claude) Logo("LogoClaude", Fill("#D97757", 0.2), 0, 0, 760);
+                else if (name == Apps.Gpt) Logo("LogoGpt", Fill("#10A37F", 0.16), 0, 0, 760);
+                else
+                {
+                    Logo("LogoClaude", Fill("#D97757", 0.42), 35, 145, 270); Logo("LogoGpt", Fill("#10A37F", 0.36), 595, 145, 270);
+                    var gray = Fill("#8A9199", 1); d.PushOpacity(0.5);
+                    if (name == "sync0")
+                    {
+                        d.DrawGeometry(null, new Pen(gray, 28) { StartLineCap = PenLineCap.Round }, Geometry.Parse("M270,126.8 A280,200 0 0 1 630,126.8 M630,433.2 A280,200 0 0 1 270,433.2"));
+                        d.DrawGeometry(gray, null, Geometry.Parse("M651.6,90.8 L608.4,162.8 L683.2,158.7 Z M248.4,469.2 L291.6,397.2 L216.8,401.3 Z"));
+                    }
+                    else
+                    {
+                        if (name == "sync2") d.PushTransform(new ScaleTransform(-1, 1, 450, 280));
+                        d.DrawGeometry(gray, null, Geometry.Parse("M345,266 L495,266 L495,232 L570,280 L495,328 L495,294 L345,294 A14,14 0 0 1 345,266 Z"));
+                    }
+                }
+            }
+            v.Clip = new RectangleGeometry(new Rect(0, 0, w, h));
+            var b = new RenderTargetBitmap((int)Math.Ceiling(w * k), (int)Math.Ceiling(h * k), 96 * k, 96 * k, PixelFormats.Pbgra32);
+            b.Render(v); b.Freeze();
+            return art[name] = b;
+        }
+        protected override void OnDpiChanged(DpiScale from, DpiScale to) { base.OnDpiChanged(from, to); art.Clear(); if (env != null) Paint(); }
+
+        void ApplyMode()
+        {
+            Paint();
+            exp.Load(mode == Apps.Gpt ? gpt : claude, true, i => !i.Optional);
+            UpdateBanner();
+        }
+
+        void OnMode(object s, RoutedEventArgs e)
+        {
+            if (env == null) return;
+            var to = ModeGpt.IsChecked == true ? Apps.Gpt : Apps.Claude;
+            if (to == mode) return;
+            Fade();
+            mode = to;
+            ApplyMode();
+            if (single) SelectTarget(mode);
+        }
+
+        // ---------- куда импортировать ----------
+
+        bool single; // в файле данные только одной программы: выбор программы и режим окна меняются вместе
+        string To_ => (ToBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "own";
+        string[] Targets(Item i) => To_ == "own" ? new[] { Importer.AppOf(i) } : To_ == "both" ? new[] { Apps.Claude, Apps.Gpt } : new[] { To_ };
+        List<string> TargetApps(IEnumerable<Item> items) => items.Where(i => i.Kind != Kinds.Folder).SelectMany(Targets).Distinct().ToList();
+        void SelectTarget(string tag) => ToBox.SelectedItem = ToBox.Items.Cast<ComboBoxItem>().First(x => (string)x.Tag == tag);
+
+        /// <summary>Определяет, из какой программы файл, и предлагает её же.</summary>
+        void SuggestTarget()
+        {
+            var apps = archive.Manifest.Items.Where(i => i.Kind != Kinds.Folder).Select(Importer.AppOf).Distinct().ToList();
+            single = false; ToBox.Items.Clear();
+            void Add(string text, string tag) => ToBox.Items.Add(new ComboBoxItem { Content = text, Tag = tag });
+            if (apps.Count > 1) Add("Claude и ChatGPT", "own");
+            Add("Claude", Apps.Claude); Add("ChatGPT", Apps.Gpt);
+            Add(apps.Count > 1 ? "Всё в обе программы" : "Claude и ChatGPT", "both");
+            SelectTarget(apps.Count > 1 ? "own" : apps.Count == 1 ? apps[0] : mode);
+            single = apps.Count == 1;
+            OnTarget(null, null);
+        }
+        void OnTarget(object s, SelectionChangedEventArgs e)
+        {
+            if (env == null || ToBox.SelectedItem == null) return;
+            if (single && To_ == Apps.Gpt) ModeGpt.IsChecked = true; else if (single && To_ == Apps.Claude) ModeClaude.IsChecked = true;
+            UpdateBanner();
+        }
+
+        // ---------- плавные переходы ----------
+
+        readonly Fader fader;
+        /// <summary>Вызывается до изменения окна: прежний вид плавно растает поверх нового.</summary>
+        void Fade() => fader.Begin();
+
+        readonly HashSet<FrameworkElement> opened = new HashSet<FrameworkElement>();
+        void Expand(FrameworkElement e, bool on)
+        {
+            if (on ? !opened.Add(e) : !opened.Remove(e)) return;
+            Fade();
+            e.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void OnCategory(object s, SelectionChangedEventArgs e) { if (e.OriginalSource == s && e.RemovedItems.Count > 0 && e.AddedItems.Count > 0) Fade(); }
 
         void UpdateBanner()
         {
             string t = null;
+            var to = archive == null ? new List<string> { mode } : TargetApps(archive.Manifest.Items);
             if (scanError != null) t = "Не удалось прочитать данные: " + scanError;
-            else if (TabImport.IsChecked == true && !env.HasDesktop) t = "Приложение Claude на этом ПК не найдено. Установите его, запустите, войдите в аккаунт и нажмите «Обновить». Без этого можно импортировать только данные Claude Code.";
-            else if (TabImport.IsChecked == true && !env.HasAccount) t = "В приложении Claude ещё не выполнен вход. Войдите в аккаунт, откройте вкладку Code и нажмите «Обновить», чтобы импортировать сессии.";
+            else if (TabImport.IsChecked == true && to.Contains(Apps.Claude) && !env.HasDesktop) t = "Приложение Claude на этом ПК не найдено. Установите его, запустите, войдите в аккаунт и нажмите «Обновить». Без этого можно импортировать только данные Claude Code.";
+            else if (TabImport.IsChecked == true && to.Contains(Apps.Claude) && !env.HasAccount) t = "В приложении Claude ещё не выполнен вход. Войдите в аккаунт, откройте вкладку Code и нажмите «Обновить», чтобы импортировать сессии.";
+            else if (TabExport.IsChecked != true && (TabSync.IsChecked == true || to.Contains(Apps.Gpt)) && !env.HasCodex) t = "ChatGPT с Codex на этом ПК ещё не запускали. Данные можно перенести уже сейчас: они появятся в Codex после установки и входа.";
+            else if (TabExport.IsChecked == true && mode == Apps.Gpt && gpt.All(i => i.Optional)) t = "Локальных данных ChatGPT и Codex на этом ПК нет. Обычные чаты ChatGPT хранятся в облаке: запросите их выгрузку в настройках ChatGPT и откройте полученный архив на вкладке «Импорт».";
             else if (TabExport.IsChecked == true && exp.Categories.Sum(c => c.Items.Count) == 0) t = "На этом ПК нечего экспортировать. Проверьте, где лежат данные Claude.";
-            Banner.Visibility = t == null ? Visibility.Collapsed : Visibility.Visible;
-            BannerText.Text = t ?? "";
+            Expand(Banner, t != null);
+            if (t != null) BannerText.Text = t;
         }
 
-        async void OnRescan(object s, RoutedEventArgs e) => await Rescan();
-        void OnWhere(object s, RoutedEventArgs e) => WherePanel.Visibility = WherePanel.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+        // ---------- синхронизация ----------
+
+        async Task BuildPlan()
+        {
+            if (busy) return;
+            if (plan == null)
+            {
+                Show("Сравниваю Claude и ChatGPT…", "", true);
+                var status = new Progress<string>(x => { if (busy) OvText.Text = x; });
+                try { plan = await Task.Run(() => Sync.Compare(env, claude.Concat(gpt), ((IProgress<string>)status).Report)); }
+                catch (Exception e) { HideOverlay(); Result("Не удалось сравнить", e.Message); return; }
+                HideOverlay();
+            }
+            OnWay(null, null);
+        }
+
+        void OnWay(object s, SelectionChangedEventArgs e)
+        {
+            if (env != null) { Fade(); Paint(); }
+            if (plan == null) return;
+            var way = WayBox.SelectedIndex;
+            syn.Load(plan.Items.Where(i => way == 0 || (i.App == Apps.Claude) == (way == 1)), false, i => true);
+            bool empty = syn.Categories.Count == 0;
+            (empty ? (UIElement)SyncPicker : SyncEmpty).Visibility = Visibility.Collapsed;
+            (empty ? (UIElement)SyncEmpty : SyncPicker).Visibility = Visibility.Visible;
+            EmptyTitle.Text = claude.Count + gpt.Count == 0 ? "Данные не найдены" : plan.Items.Count > 0 ? "В эту сторону переносить нечего" : "Claude и ChatGPT уже синхронизированы";
+            EmptyText.Text = "Когда в одной из программ появятся новые сессии, скиллы или коннекторы, нажмите «Обновить».";
+            SyncNote.Text = plan.Notes.Count > 0 ? "Не удастся синхронизировать: " + plan.Notes.Count + ". Подробности будут в итоге." : plan.Same > 0 ? "Уже одинаковых сессий: " + plan.Same : "Сессии, скиллы, команды, коннекторы и личные инструкции";
+        }
+
+        async void OnSync(object s, RoutedEventArgs e)
+        {
+            var items = syn.Selected; var notes = plan.Notes;
+            foreach (var a in items.Select(i => Apps.Other(i.App)).Distinct().ToList()) if (home == null && !await CloseApp(a)) return;
+            var r = await Work("Синхронизирую…", (p, ct) => Sync.Run(env, items, p, ct));
+            if (r == null) { plan = null; return; }
+            await Rescan();
+            Result(r.Warnings.Count == 0 ? "Синхронизация завершена" : "Синхронизация завершена с замечаниями", "Перенесено: " + r.Done + (r.Skipped > 0 ? "\nУже было одинаковым: " + r.Skipped : "") +
+                "\n\nПереписка перенесена текстом. Действия с файлами и командами записаны в ней краткими заметками." + (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Замечания", r.Warnings.Concat(notes).ToList()));
+        }
+
+        async void OnExportAll(object s, RoutedEventArgs e) => await ExportTo(claude.Concat(gpt).Where(i => !i.Optional).ToList(), EncryptAllBox.IsChecked == true);
+
+        async void OnRescan(object s, RoutedEventArgs e)
+        {
+            if (busy) return;
+            if (SystemParameters.ClientAreaAnimation) SpinIcon.RenderTransform.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, new Duration(TimeSpan.FromMilliseconds(500))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            await Rescan();
+        }
+        void OnWhere(object s, RoutedEventArgs e) => Expand(WherePanel, !opened.Contains(WherePanel));
 
         async void OnRoot(object s, SelectionChangedEventArgs e)
         {
             if (filling || busy) return;
-            dataPick = DataBox.SelectedItem as string; codePick = CodeBox.SelectedItem as string;
+            dataPick = DataBox.SelectedItem as string; codePick = CodeBox.SelectedItem as string; codexPick = CodexBox.SelectedItem as string;
             await Rescan();
         }
 
@@ -110,19 +318,32 @@ namespace ClaudeTransfer
             codePick = r; await Rescan();
         }
 
+        async void OnPickCodex(object s, RoutedEventArgs e)
+        {
+            var p = PickFolder("Папка Codex (обычно .codex)", env.CodexDir);
+            if (p == null) return;
+            var dot = Path.Combine(p, ".codex");
+            var r = Env.IsCodexDir(dot) ? dot : Env.IsCodexDir(p) ? p : null;
+            if (r == null) { MessageBox.Show(this, "В этой папке нет данных Codex.", Title); return; }
+            codexPick = r; await Rescan();
+        }
+
         static string PickFolder(string text, string start)
         {
             using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = text, SelectedPath = start ?? "" })
                 return d.ShowDialog() == System.Windows.Forms.DialogResult.OK ? d.SelectedPath : null;
         }
 
-        void OnTab(object s, RoutedEventArgs e)
+        async void OnTab(object s, RoutedEventArgs e)
         {
-            if (ImportPage == null) return;
-            bool x = TabExport.IsChecked == true;
-            ExportPage.Visibility = x ? Visibility.Visible : Visibility.Collapsed;
-            ImportPage.Visibility = x ? Visibility.Collapsed : Visibility.Visible;
-            if (env != null) UpdateBanner();
+            if (SyncPage == null) return;
+            Fade();
+            foreach (var x in new[] { new { t = TabExport, p = (FrameworkElement)ExportPage }, new { t = TabImport, p = (FrameworkElement)ImportPage }, new { t = TabSync, p = (FrameworkElement)SyncPage } })
+                x.p.Visibility = x.t.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            if (env == null) return;
+            Paint();
+            UpdateBanner();
+            if (TabSync.IsChecked == true) await BuildPlan();
         }
 
         // ---------- список ----------
@@ -170,19 +391,21 @@ namespace ClaudeTransfer
             ? "Программа создаст ключ. Без него файл не открыть, восстановить ключ нельзя."
             : "Вход в аккаунт не переносится. В файле будет ваша переписка, поэтому не передавайте его посторонним.";
 
-        async void OnExport(object s, RoutedEventArgs e)
+        async void OnExport(object s, RoutedEventArgs e) => await ExportTo(exp.Selected, EncryptBox.IsChecked == true);
+
+        async Task ExportTo(List<Item> items, bool encrypt)
         {
-            var items = exp.Selected;
-            var key = EncryptBox.IsChecked == true ? TransferKey.Generate() : null;
+            if (items.Count == 0) { MessageBox.Show(this, "Выгружать нечего.", Title); return; }
+            var key = encrypt ? TransferKey.Generate() : null;
             var ext = key == null ? ".zip" : ".ctenc";
-            var d = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить файл переноса", FileName = "claude-transfer_" + DateTime.Now.ToString("yyyy-MM-dd") + ext, DefaultExt = ext, Filter = key == null ? "Файл переноса (*.zip)|*.zip" : "Зашифрованный файл переноса (*.ctenc)|*.ctenc" };
+            var d = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить файл переноса", FileName = (items.All(i => i.App != Apps.Gpt) ? "claude" : items.All(i => i.App != Apps.Claude) ? "chatgpt" : "ai") + "-transfer_" + DateTime.Now.ToString("yyyy-MM-dd") + ext, DefaultExt = ext, Filter = key == null ? "Файл переноса (*.zip)|*.zip" : "Зашифрованный файл переноса (*.ctenc)|*.ctenc" };
             if (savePath != null) d.FileName = savePath;
             else if (d.ShowDialog(this) != true) return;
             var r = await Work("Экспортирую…", (p, ct) => Exporter.Export(env, items, d.FileName, p, ct, key));
             if (r == null) return;
             var keys = items.Where(i => i.Sensitive).Select(i => i.Title).ToList();
             Result("Экспорт готов", "Файл: " + d.FileName + "\nРазмер: " + Fs.Size(r.Bytes) + ", объектов: " + r.Done +
-                "\n\nСкопируйте этот файл и ClaudeTransfer.exe на другой ПК и откройте вкладку «Импорт»." +
+                "\n\nСкопируйте этот файл и AITransfer.exe на другой ПК и откройте вкладку «Импорт»." +
                 (keys.Count > 0 ? "\n\nВ файле могут быть ключи доступа: " + string.Join(", ", keys) + "." : "") + List("Не прочитано", r.Warnings),
                 Btn("Показать в папке", () => Process.Start("explorer.exe", "/select,\"" + d.FileName + "\"")));
             if (key != null) ShowKey(key, d.FileName);
@@ -214,7 +437,7 @@ namespace ClaudeTransfer
             {
                 var d = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить ключ", FileName = Path.GetFileNameWithoutExtension(file) + "_ключ.txt", Filter = "Текст (*.txt)|*.txt" };
                 if (d.ShowDialog(this) != true) return;
-                File.WriteAllText(d.FileName, "Ключ Claude Transfer для файла " + Path.GetFileName(file) + ":\r\n" + key + "\r\n", System.Text.Encoding.UTF8);
+                File.WriteAllText(d.FileName, "Ключ AI Transfer для файла " + Path.GetFileName(file) + ":\r\n" + key + "\r\n", System.Text.Encoding.UTF8);
                 keyAtRisk = false;
             });
             OvButtons.Children.Insert(0, save); OvButtons.Children.Insert(0, copy);
@@ -232,7 +455,7 @@ namespace ClaudeTransfer
         }
         async void OnOpen(object s, RoutedEventArgs e)
         {
-            var d = new Microsoft.Win32.OpenFileDialog { Title = "Файл переноса", Filter = "Файлы переноса (*.zip, *.ctenc)|*.zip;*.ctenc|Все файлы|*.*" };
+            var d = new Microsoft.Win32.OpenFileDialog { Title = "Файл переноса", Filter = "Файлы переноса и выгрузки чатов (*.zip, *.ctenc)|*.zip;*.ctenc|Все файлы|*.*" };
             if (d.ShowDialog(this) == true) await Open(d.FileName);
         }
 
@@ -256,7 +479,7 @@ namespace ClaudeTransfer
             Archive a = null; string error = null, keyError = null;
             try { a = await Task.Run(() => new Archive(file, key)); }
             catch (KeyException e) { keyError = e.Message; }
-            catch (Exception e) { error = e is InvalidDataException && !e.Message.Contains("Claude Transfer") && !e.Message.Contains("Архив создан") ? "Файл повреждён или это не файл переноса." : e.Message; }
+            catch (Exception e) { error = e is InvalidDataException && !System.Text.RegularExpressions.Regex.IsMatch(e.Message, "[А-я]") ? "Файл повреждён или это не файл переноса." : e.Message; }
             HideOverlay();
             if (keyError != null) { AskKey(file, key == null ? null : keyError); return; }
             lastKey = null;
@@ -266,8 +489,12 @@ namespace ClaudeTransfer
             DateTime.TryParse(a.Manifest.CreatedAt, out var t);
             ImportInfo.Text = Path.GetFileName(file) + " · создан " + t.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + (a.Encrypted ? " · зашифрован" : "");
             LoadFolders();
+            var own = a.Manifest.Items.Where(i => i.App != null).ToList();
+            if (own.Select(i => i.App).Distinct().Count() > 1) foreach (var i in own.Where(i => i.Kind != Kinds.Chat)) i.Detail = Apps.Title(i.App) + (string.IsNullOrEmpty(i.Detail) ? "" : " · " + i.Detail);
+            SuggestTarget();
             imp.Load(a.Manifest.Items, false, i => true);
-            DropZone.Visibility = Visibility.Collapsed; ImportLoaded.Visibility = Visibility.Visible;
+            Fade(); DropZone.Visibility = Visibility.Collapsed; ImportLoaded.Visibility = Visibility.Visible;
+            UpdateBanner();
         }
 
         void LoadFolders()
@@ -281,7 +508,7 @@ namespace ClaudeTransfer
         {
             var sel = imp.Selected;
             ImportSum.Text = imp.Summary; ImportBtn.IsEnabled = sel.Count > 0;
-            FoldersPanel.Visibility = folders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Expand(FoldersPanel, folders.Count > 0);
         }
 
         void OnPickTarget(object s, RoutedEventArgs e)
@@ -295,58 +522,63 @@ namespace ClaudeTransfer
         {
             var bad = folders.FirstOrDefault(f => { try { return !Path.IsPathRooted(f.To) || f.To.Length < 3; } catch (ArgumentException) { return true; } });
             if (bad != null) { MessageBox.Show(this, "Укажите полный путь для папки " + bad.From + ".", Title); return; }
-            if (home == null && !await CloseClaude()) return;
             var items = imp.Selected;
+            var apps = TargetApps(items);
+            foreach (var a in apps) if (home == null && !await CloseApp(a)) return;
+            var to = items.ToDictionary(i => i, Targets);
             var map = folders.ToDictionary(f => f.From, f => f.To);
-            var mode = (Conflict)ModeBox.SelectedIndex;
-            var r = await Work("Импортирую…", (p, ct) => new Importer(env, archive, mode, map).Run(items, p, ct));
+            var conflict = (Conflict)ModeBox.SelectedIndex;
+            var r = await Work("Импортирую…", (p, ct) => new Importer(env, archive, conflict, map, i => to[i]).Run(items, p, ct));
             if (r == null) return;
             var after = new List<string>();
             if (items.Any(i => i.Kind == Kinds.Mcp || i.Kind == Kinds.Extension)) after.Add("Коннекторы с входом через браузер попросят войти заново.");
             Result(r.Warnings.Count == 0 ? "Импорт завершён" : "Импорт завершён с замечаниями",
                 "Перенесено: " + r.Done + (r.Skipped > 0 ? "\nУже есть на этом ПК, оставлено без изменений: " + r.Skipped : "") +
-                "\n\nЗапустите Claude: сессии будут во вкладке Code." + (after.Count > 0 ? " " + string.Join(" ", after) : "") +
-                (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Замечания", r.Warnings),
-                home == null && env.HasDesktop ? Btn("Запустить Claude", () => Process.Start("claude://")) : null);
+                (r.NoAnalog.Count > 0 ? "\nНет аналога в другой программе, не перенесено: " + r.NoAnalog.Count : "") +
+                (r.Converted > 0 ? "\n\nПреобразовано: " + r.Converted + ". Переписка перенесена текстом, действия с файлами и командами записаны в ней краткими заметками." : "") + "\n\n" +
+                (apps.Contains(Apps.Claude) ? (env.HasAccount ? "Запустите Claude: сессии будут во вкладке Code. " : "Сессии Claude Code откроются в терминале командой claude --resume. ") : "") + (apps.Contains(Apps.Gpt) ? "Запустите ChatGPT: сессии будут в разделе Codex." : "") + (after.Count > 0 ? " " + string.Join(" ", after) : "") +
+                (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Замечания", r.Warnings) + List("Не перенесено", r.NoAnalog),
+                home == null && env.HasDesktop && apps.Contains(Apps.Claude) ? Btn("Запустить Claude", () => Process.Start("claude://")) : null);
         }
 
-        static List<Process> ClaudeProcesses(out int terminals)
+        static List<Process> Running(string name, out int terminals)
         {
             var app = new List<Process>(); terminals = 0;
-            foreach (var p in Process.GetProcessesByName("claude"))
+            foreach (var p in name == Apps.Gpt ? Process.GetProcessesByName("ChatGPT").Concat(Process.GetProcessesByName("codex")) : Process.GetProcessesByName("claude"))
             {
                 string path = "";
                 try { path = p.MainModule.FileName; } catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is InvalidOperationException) { }
-                bool desktop = path.IndexOf(@"\WindowsApps\Claude_", StringComparison.OrdinalIgnoreCase) >= 0 || path.IndexOf(@"\AnthropicClaude\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                bool desktop = p.ProcessName.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase) || path.IndexOf(@"\WindowsApps\OpenAI.", StringComparison.OrdinalIgnoreCase) >= 0 || path.IndexOf(@"\WindowsApps\Claude_", StringComparison.OrdinalIgnoreCase) >= 0 || path.IndexOf(@"\AnthropicClaude\", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     path.IndexOf(@"\Claude-Data\", StringComparison.OrdinalIgnoreCase) >= 0 || path != "" && File.Exists(Path.Combine(Path.GetDirectoryName(path), "resources", "app.asar"));
                 if (desktop) app.Add(p); else terminals++;
             }
             return app;
         }
 
-        /// <summary>Работающий Claude затёр бы импортированное своими данными, поэтому сначала его нужно закрыть.</summary>
-        async Task<bool> CloseClaude()
+        /// <summary>Работающая программа затёрла бы перенесённое своими данными, поэтому сначала её нужно закрыть.</summary>
+        async Task<bool> CloseApp(string name)
         {
-            var app = ClaudeProcesses(out int term);
-            if (term > 0 && MessageBox.Show(this, "Claude Code открыт в терминале. Закройте его, затем нажмите «ОК».", Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return false;
+            var title = Apps.Title(name);
+            var app = Running(name, out int term);
+            if (term > 0 && MessageBox.Show(this, (name == Apps.Gpt ? "Codex открыт в терминале или редакторе" : "Claude Code открыт в терминале") + ". Закройте его, затем нажмите «ОК».", Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return false;
             if (app.Count == 0) return true;
-            if (MessageBox.Show(this, "Claude сейчас запущен. Для импорта его нужно закрыть: выполняющиеся в нём задачи остановятся.\n\nЗакрыть Claude и продолжить?", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
-            Show("Закрываю Claude…", "", true);
+            if (MessageBox.Show(this, title + " сейчас запущен. Для переноса его нужно закрыть: выполняющиеся в нём задачи остановятся.\n\nЗакрыть " + title + " и продолжить?", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
+            Show("Закрываю " + title + "…", "", true);
             bool ok = await Task.Run(() =>
             {
                 foreach (var p in app) try { p.CloseMainWindow(); } catch (InvalidOperationException) { }
                 Thread.Sleep(2500);
                 for (int n = 0; n < 5; n++)
                 {
-                    var left = ClaudeProcesses(out _);
+                    var left = Running(name, out _);
                     if (left.Count == 0) return true;
                     foreach (var p in left) try { p.Kill(); } catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is InvalidOperationException) { }
                     Thread.Sleep(700);
                 }
-                return ClaudeProcesses(out _).Count == 0;
+                return Running(name, out _).Count == 0;
             });
             HideOverlay();
-            if (!ok) MessageBox.Show(this, "Не удалось закрыть Claude. Закройте его через значок возле часов и повторите.", Title);
+            if (!ok) MessageBox.Show(this, "Не удалось закрыть " + title + ". Закройте его через значок возле часов и повторите.", Title);
             return ok;
         }
 
@@ -357,9 +589,9 @@ namespace ClaudeTransfer
             cts = new CancellationTokenSource();
             Show(title, "", false);
             OvButtons.Children.Add(Btn("Отменить", () => { cts.Cancel(); OvText.Text = "Останавливаю…"; }));
-            var last = Stopwatch.StartNew(); long shown = -100;
+            var last = Stopwatch.StartNew(); long told = -100;
             var ui = new Progress<Progress>(p => { if (busy && !cts.IsCancellationRequested) { OvBar.Value = p.Fraction; OvText.Text = p.Text; } });
-            var thin = new Throttle(p => { if (last.ElapsedMilliseconds - shown > 60) { shown = last.ElapsedMilliseconds; ((IProgress<Progress>)ui).Report(p); } });
+            var thin = new Throttle(p => { if (last.ElapsedMilliseconds - told > 60) { told = last.ElapsedMilliseconds; ((IProgress<Progress>)ui).Report(p); } });
             try { return await Task.Run(() => run(thin, cts.Token)); }
             catch (OperationCanceledException) { Result("Отменено", "Уже перенесённое осталось на месте. Операцию можно запустить снова."); }
             catch (Exception e) { Result("Не получилось", e.Message); }
@@ -371,12 +603,24 @@ namespace ClaudeTransfer
         void Show(string title, string text, bool endless)
         {
             busy = true;
+            if (!endless || shown) Fade();
             KeyPanel.Visibility = Visibility.Collapsed; KeyBox.Text = "";
             OvTitle.Text = title; OvText.Text = text; OvButtons.Children.Clear();
             OvBar.Visibility = Visibility.Visible; OvBar.IsIndeterminate = endless; OvBar.Value = 0;
-            Overlay.Visibility = Visibility.Visible;
+            Overlay.Visibility = Visibility.Visible; Overlay.IsHitTestVisible = true;
+            // Короткое ожидание не показываем вовсе, чтобы окно не мигало
+            if (endless && !shown) { Overlay.Opacity = 0; wait.Stop(); wait.Start(); } else Reveal();
+            shown = true;
         }
-        void HideOverlay() { busy = false; OvBar.IsIndeterminate = false; Overlay.Visibility = Visibility.Collapsed; }
+        bool shown;
+        readonly System.Windows.Threading.DispatcherTimer wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        void Reveal() { wait.Stop(); if (Overlay.Opacity == 1 && shown) return; Fade(); Overlay.Opacity = 1; }
+        void HideOverlay()
+        {
+            busy = false; shown = false; wait.Stop();
+            if (Overlay.Opacity == 1 && Overlay.IsVisible) Fade();
+            Overlay.Visibility = Visibility.Collapsed; OvBar.IsIndeterminate = false;
+        }
 
         void Result(string title, string text, Button extra = null)
         {

@@ -1,27 +1,32 @@
-﻿# Собирает app.ico из logo.txt. Размеры до 96 px хранятся без сжатия: PNG в малых размерах Chrome в списке загрузок не показывает.
+﻿# Собирает app.ico: логотипы Claude и ChatGPT, между ними круговая стрелка. Размеры до 96 px хранятся без сжатия: PNG в малых размерах Chrome в списке загрузок не показывает.
 param([string]$Preview)
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, PresentationCore, WindowsBase
 $root = Split-Path $PSScriptRoot
-$paths = [IO.File]::ReadAllLines("$PSScriptRoot\logo.txt")
-$inv = [Globalization.CultureInfo]::InvariantCulture
+$logo = @{}; foreach ($x in ([xml](Get-Content "$root\Logo.xaml" -Raw -Encoding UTF8)).ResourceDictionary.Geometry) { $logo[$x.Key] = [Windows.Media.Geometry]::Parse($x.InnerText) }
+function Get-Brush($c) { New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($c)) }
 
 function New-Image([int]$n) {
-    $b = New-Object Drawing.Bitmap $n, $n
-    $g = [Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
-    $g.ScaleTransform($n / 256.0, $n / 256.0)
-    $box = New-Object Drawing.Drawing2D.GraphicsPath
-    $m = if ($n -le 24) { 0 } else { 8 }; $d = 112; $e = 256 - $m - $d
-    $box.AddArc($m, $m, $d, $d, 180, 90); $box.AddArc($e, $m, $d, $d, 270, 90); $box.AddArc($e, $e, $d, $d, 0, 90); $box.AddArc($m, $e, $d, $d, 90, 90); $box.CloseFigure()
-    $fill = New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.PointF 0, 0), (New-Object Drawing.PointF 256, 256), ([Drawing.Color]::FromArgb(217, 119, 87)), ([Drawing.Color]::FromArgb(168, 72, 42))
-    $g.FillPath($fill, $box)
-    $white = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(255, 250, 244))
-    $src = if ($n -le 32) { $paths[1] } else { $paths[0] }
-    $k = if ($n -le 32) { 2.2 } else { 1.95 }; $o = 128 - 50 * $k
-    foreach ($poly in $src.Substring(3).Split('M') | Where-Object { $_.Trim() }) {
-        $pts = $poly.Replace('Z', '').Trim() -split ' L' | ForEach-Object { $c = $_.Split(','); New-Object Drawing.PointF ($o + $k * [single]::Parse($c[0], $inv)), ($o + $k * [single]::Parse($c[1], $inv)) }
-        $g.FillPolygon($white, [Drawing.PointF[]]$pts)
+    $small = $n -le 32
+    $v = New-Object Windows.Media.DrawingVisual; $g = $v.RenderOpen()
+    $g.PushTransform((New-Object Windows.Media.ScaleTransform ($n / 256), ($n / 256)))
+    $m = if ($small) { 0 } else { 8 }; $line = 256 / $n * [Math]::Max(1, $n / 96)
+    $edge = New-Object Windows.Media.Pen (Get-Brush '#CFC9BC'), $line; $e = $m + $line / 2
+    $g.DrawRoundedRectangle((Get-Brush '#FFFDF9'), $edge, (New-Object Windows.Rect $e, $e, (256 - 2 * $e), (256 - 2 * $e)), 54, 54)
+    # Логотипы по диагонали. В мелких размерах крупнее
+    $size = if ($small) { 122 } else { 106 }; $far = if ($small) { 12 } else { 29 }
+    foreach ($i in @('LogoClaude', '#D97757', $far), @('LogoGpt', '#0E8F70', (256 - $far - $size))) {
+        $o = $logo[$i[0]]; $r = $o.Bounds; $z = $size / [Math]::Max($r.Width, $r.Height)
+        $g.PushTransform((New-Object Windows.Media.MatrixTransform $z, 0, 0, $z, ($i[2] + ($size - $r.Width * $z) / 2 - $r.X * $z), ($i[2] + ($size - $r.Height * $z) / 2 - $r.Y * $z)))
+        $g.DrawGeometry((Get-Brush $i[1]), $null, $o); $g.Pop()
     }
-    $g.Dispose(); $b
+    # Две половины круговой стрелки в свободных углах
+    $ink = Get-Brush '#4A4640'; $pen = New-Object Windows.Media.Pen $ink, $(if ($small) { 22 } else { 15 }); $pen.StartLineCap = 'Round'
+    $arc = [Windows.Media.Geometry]::Parse('M152,48 A84,84 0 0 1 206,92'); $tip = [Windows.Media.Geometry]::Parse($(if ($small) { 'M176,98 L236,84 L217,130 Z' } else { 'M182,98 L230,82 L217,122 Z' }))
+    foreach ($turn in 0, 180) { $g.PushTransform((New-Object Windows.Media.RotateTransform $turn, 128, 128)); $g.DrawGeometry($null, $pen, $arc); $g.DrawGeometry($ink, $null, $tip); $g.Pop() }
+    $g.Close()
+    $t = New-Object Windows.Media.Imaging.RenderTargetBitmap $n, $n, 96, 96, ([Windows.Media.PixelFormats]::Pbgra32); $t.Render($v)
+    $png = New-Object Windows.Media.Imaging.PngBitmapEncoder; $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($t))
+    $s = New-Object IO.MemoryStream; $png.Save($s); New-Object Drawing.Bitmap $s
 }
 
 function Get-Dib($b) {

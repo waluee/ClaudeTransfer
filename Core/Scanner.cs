@@ -47,7 +47,7 @@ namespace ClaudeTransfer.Core
             status("Скиллы и настройки…");
             Memory(); Skills(); Commands(); Plugins(); Mcp(); Extensions(); Settings(); Schedules();
             status("Подсчёт размеров…");
-            foreach (var i in items) Measure(i);
+            foreach (var i in items) { i.App = Apps.Claude; Measure(i); }
             ProjectFolders();
             return items.OrderBy(i => Array.IndexOf(Kinds.Order, i.Kind)).ThenByDescending(i => i.Time).ToList();
         }
@@ -72,7 +72,7 @@ namespace ClaudeTransfer.Core
             }
         }
 
-        static void Measure(Item i)
+        public static void Measure(Item i)
         {
             long n = 0; long t = 0;
             foreach (var f in Expand(i))
@@ -221,13 +221,14 @@ namespace ClaudeTransfer.Core
                 }
             }
             catch (Exception e) when (Fs.IsIo(e)) { }
-            r.Title = title ?? prompt;
-            if (r.Title != null)
-            {
-                r.Title = System.Text.RegularExpressions.Regex.Replace(r.Title, @"\s+", " ").Trim();
-                if (r.Title.Length > 90) r.Title = r.Title.Substring(0, 90) + "…";
-            }
+            r.Title = Short(title ?? prompt);
             return r;
+        }
+        public static string Short(string t)
+        {
+            if (string.IsNullOrWhiteSpace(t)) return null;
+            t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
+            return t.Length > 90 ? t.Substring(0, 90) + "…" : t;
         }
         static string ReadAt(Stream s, long pos, int max)
         {
@@ -295,7 +296,7 @@ namespace ClaudeTransfer.Core
             }
         }
 
-        static string Description(string md)
+        public static string Description(string md)
         {
             if (!Fs.FileExists(md)) return null;
             foreach (var l in Fs.ReadText(md).Split('\n').Take(40))

@@ -31,7 +31,7 @@ namespace ClaudeTransfer
             var app = new Application();
             app.DispatcherUnhandledException += (_, e) =>
             {
-                MessageBox.Show(e.Exception.Message, "Claude Transfer", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(e.Exception.Message, "AI Transfer", MessageBoxButton.OK, MessageBoxImage.Error);
                 e.Handled = true;
             };
             app.Run(new MainWindow(home, open, save));

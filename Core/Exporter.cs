@@ -19,7 +19,7 @@ namespace ClaudeTransfer.Core
             var rep = new Report();
             var m = new Manifest
             {
-                CreatedAt = DateTime.UtcNow.ToString("o"), Home = env.Home, ClaudeDir = env.ClaudeDir, DataRoot = env.DataRoot,
+                CreatedAt = DateTime.UtcNow.ToString("o"), Home = env.Home, CodexDir = env.CodexDir, FormatVersion = items.Any(i => i.App == Apps.Gpt) ? 2 : 1, ClaudeDir = env.ClaudeDir, DataRoot = env.DataRoot,
                 RoamingClaude = env.RoamingClaude, Account = env.Account, Org = env.Org
             };
             if (env.DataRoot != null)

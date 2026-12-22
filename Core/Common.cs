@@ -199,9 +199,10 @@ namespace ClaudeTransfer.Core
         {
             if (string.IsNullOrEmpty(s) || rules.Count == 0) return s;
             if (embedded == null)
-                embedded = new Regex("(?<![A-Za-z0-9])(?:" + string.Join("|", rules.Select(r => string.Join(@"[\\/]", r.Key.Split('\\').Select(Regex.Escape)))) +
+                embedded = new Regex("(?<![A-Za-z0-9])(?:" + string.Join("|", rules.Select(r => string.Join(@"(?:\\{1,2}|/)", r.Key.Split('\\').Select(Regex.Escape)))) +
                                      @")(?=[\\/""'\s;,)]|$)", RegexOptions.IgnoreCase);
-            return embedded.Replace(s, m => Map(m.Value));
+            return embedded.Replace(s, m => m.Value.Contains(@"\\")
+                ? Map(m.Value.Replace(@"\\", @"\")).Replace(@"\", @"\\") : Map(m.Value)); // в JSON и TOML слэши удвоены
         }
 
         static readonly Regex CwdField = new Regex("\"cwd\":\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Compiled);
@@ -223,6 +224,9 @@ namespace ClaudeTransfer.Core
     /// <summary>Где на этом ПК лежат данные Claude.</summary>
     public class Env
     {
+        public string CodexDir, AgentsDir;
+        public List<string> CodexDirs = new List<string>();
+        public bool HasCodex => IsCodexDir(CodexDir);
         public string Home, ClaudeDir, ClaudeJson, DataRoot, RoamingClaude, Account, Org;
 
         public string SessionsDir => HasAccount ? Path.Combine(DataRoot, "claude-code-sessions", Account, Org) : null;
@@ -243,6 +247,10 @@ namespace ClaudeTransfer.Core
         public static bool IsClaudeDir(string p) =>
             Fs.DirExists(Path.Combine(p, "projects")) || Fs.FileExists(Path.Combine(p, "settings.json")) || Fs.DirExists(Path.Combine(p, "skills"));
 
+        /// <summary>Похоже ли это на папку Codex (.codex), где лежат и сессии приложения ChatGPT.</summary>
+        public static bool IsCodexDir(string p) =>
+            Fs.DirExists(Path.Combine(p, "sessions")) || Fs.DirExists(Path.Combine(p, "archived_sessions")) || Fs.FileExists(Path.Combine(p, "config.toml")) || Fs.FileExists(Path.Combine(p, "auth.json"));
+
         /// <summary>Человек мог указать папку уровнем выше: ищем подходящую внутри, до пяти уровней.</summary>
         public static string FindInside(string picked, Func<string, bool> test)
         {
@@ -257,14 +265,14 @@ namespace ClaudeTransfer.Core
         }
 
         static DateTime Freshness(string root) =>
-            new[] { "config.json", "claude_desktop_config.json", "claude-code-sessions", "history.jsonl", "projects" }.Select(n => Path.Combine(root, n))
+            new[] { "config.json", "claude_desktop_config.json", "claude-code-sessions", "history.jsonl", "projects", "sessions", "config.toml" }.Select(n => Path.Combine(root, n))
                 .Where(p => Fs.FileExists(p) || Fs.DirExists(p)).Select(Fs.MTime).DefaultIfEmpty(DateTime.MinValue).Max();
 
-        static IEnumerable<string> Named(string dir) =>
-            Fs.SubDirs(dir).Where(d => Path.GetFileName(d).IndexOf("claude", StringComparison.OrdinalIgnoreCase) >= 0);
+        static IEnumerable<string> Named(string dir, string word = "claude") =>
+            Fs.SubDirs(dir).Where(d => Path.GetFileName(d).IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
 
         /// <summary>Сама находит данные Claude. home/data/claudeDir задаются, если место выбрано вручную.</summary>
-        public static Env Detect(string home = null, string data = null, string claudeDir = null)
+        public static Env Detect(string home = null, string data = null, string claudeDir = null, string codexDir = null)
         {
             bool real = home == null;
             var e = new Env { Home = home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
@@ -284,6 +292,19 @@ namespace ClaudeTransfer.Core
             e.ClaudeDir = claudeDir ?? (!string.IsNullOrWhiteSpace(cfg) ? PathMapper.Norm(cfg) : e.ClaudeDirs.FirstOrDefault() ?? std);
             if (claudeDir != null && !e.ClaudeDirs.Contains(claudeDir, StringComparer.OrdinalIgnoreCase)) e.ClaudeDirs.Insert(0, claudeDir);
             e.ClaudeJson = e.ClaudeDir.Equals(std, StringComparison.OrdinalIgnoreCase) ? Path.Combine(e.Home, ".claude.json") : Path.Combine(e.ClaudeDir, ".claude.json");
+
+            // --- Codex и ChatGPT: переменная CODEX_HOME, ~/.codex, ~/.codex-*, ~/.config/codex
+            var stdX = Path.Combine(e.Home, ".codex");
+            var cx = new List<string>();
+            var cfgX = real ? Environment.GetEnvironmentVariable("CODEX_HOME") : null;
+            if (!string.IsNullOrWhiteSpace(cfgX)) cx.Add(PathMapper.Norm(cfgX));
+            cx.Add(stdX);
+            cx.AddRange(Named(e.Home, "codex").Where(d => Path.GetFileName(d).StartsWith(".")).OrderByDescending(Freshness));
+            cx.AddRange(Named(Path.Combine(e.Home, ".config"), "codex"));
+            e.CodexDirs = cx.Distinct(StringComparer.OrdinalIgnoreCase).Where(IsCodexDir).ToList();
+            e.CodexDir = codexDir ?? (!string.IsNullOrWhiteSpace(cfgX) ? PathMapper.Norm(cfgX) : e.CodexDirs.FirstOrDefault() ?? stdX);
+            if (codexDir != null && !e.CodexDirs.Contains(codexDir, StringComparer.OrdinalIgnoreCase)) e.CodexDirs.Insert(0, codexDir);
+            e.AgentsDir = Path.Combine(e.Home, ".agents");
 
             // --- Приложение: Claude-Data, пакет Microsoft Store, обычный установщик и любые папки с «claude» в имени
             var roots = new List<string>();
@@ -318,18 +339,27 @@ namespace ClaudeTransfer.Core
         public const int MaxSlug = 200; // длиннее — Claude Code добавляет хеш
     }
 
+    public static class Apps
+    {
+        public const string Claude = "claude", Gpt = "gpt";
+        public static string Title(string a) => a == Gpt ? "ChatGPT" : "Claude";
+        public static string Other(string a) => a == Gpt ? Claude : Gpt;
+    }
+
     public static class Kinds
     {
-        public const string Desktop = "desktop", Cli = "cli", Cowork = "cowork", Memory = "memory", Skill = "skill", Command = "command",
+        public const string Codex = "codex", Chat = "chat", Desktop = "desktop", Cli = "cli", Cowork = "cowork", Memory = "memory", Skill = "skill", Command = "command",
             Plugin = "plugin", Mcp = "mcp", Extension = "extension", Settings = "settings", Schedule = "schedule", Folder = "folder";
 
-        public static readonly string[] Order = { Desktop, Cli, Cowork, Memory, Skill, Mcp, Extension, Plugin, Command, Settings, Schedule, Folder };
-        public static bool IsSession(string k) => k == Desktop || k == Cli || k == Cowork;
+        public static readonly string[] Order = { Desktop, Cli, Cowork, Codex, Chat, Memory, Skill, Mcp, Extension, Plugin, Command, Settings, Schedule, Folder };
+        public static bool IsSession(string k) => k == Desktop || k == Cli || k == Cowork || k == Codex || k == Chat;
 
         public static string Title(string k)
         {
             switch (k)
             {
+                case Codex: return "Сессии ChatGPT";
+                case Chat: return "Чаты";
                 case Desktop: return "Сессии приложения";
                 case Cli: return "Сессии терминала";
                 case Cowork: return "Задачи Cowork";
@@ -350,6 +380,9 @@ namespace ClaudeTransfer.Core
     /// <summary>Один выбираемый объект: сессия, скилл, коннектор…</summary>
     public class Item
     {
+        /// <summary>Чьи это данные. null — ничьи: обычная папка или архив прежних версий (Claude).</summary>
+        public string App;
+        public bool Packed;
         public string Kind, Id, Title, Detail, Cwd, ProjectDir, ProjectCwd;
         public long Time, Bytes;
         public bool Sensitive, Optional;
@@ -368,10 +401,10 @@ namespace ClaudeTransfer.Core
     public class Manifest
     {
         public const string AppName = "ClaudeTransfer";
-        public const int Version = 1;
+        public const int Version = 2; // 2 — добавлены данные ChatGPT
         public string App = AppName;
-        public int FormatVersion = Version;
-        public string CreatedAt, Home, ClaudeDir, DataRoot, RoamingClaude, Account, Org;
+        public int FormatVersion = 1;
+        public string CreatedAt, Home, CodexDir, ClaudeDir, DataRoot, RoamingClaude, Account, Org;
         public List<string> Scopes = new List<string>();
         public List<Item> Items = new List<Item>();
     }
@@ -383,10 +416,12 @@ namespace ClaudeTransfer.Core
 
     public class Report
     {
-        public int Done, Skipped, Files;
+        public int Done, Skipped, Files, Converted;
         public long Bytes;
         public string Backup;
         public List<string> Warnings = new List<string>();
+        /// <summary>То, чему нет соответствия в другой программе.</summary>
+        public List<string> NoAnalog = new List<string>();
         public List<string> SkippedTitles = new List<string>();
     }
 }

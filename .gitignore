@@ -1,0 +1,6 @@
+dist/
+bin/
+obj/
+*.zip
+*.user
+.vs/

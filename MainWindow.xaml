@@ -1,0 +1,186 @@
+<Window x:Class="ClaudeTransfer.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Claude Transfer" Width="1040" Height="720" MinWidth="820" MinHeight="560" WindowStartupLocation="CenterScreen" Icon="app.ico"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
+  <Window.Resources>
+    <SolidColorBrush x:Key="Bg" Color="#F6F5F1"/><SolidColorBrush x:Key="Card" Color="#FFFFFF"/><SolidColorBrush x:Key="Ink" Color="#23211E"/>
+    <SolidColorBrush x:Key="Muted" Color="#6B675F"/><SolidColorBrush x:Key="Line" Color="#DEDBD2"/><SolidColorBrush x:Key="Hover" Color="#EFEDE6"/>
+    <SolidColorBrush x:Key="Accent" Color="#A8482A"/><SolidColorBrush x:Key="AccentDark" Color="#8C3A20"/><SolidColorBrush x:Key="Warn" Color="#FBF0D9"/>
+
+    <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Margin="-3" RadiusX="8" RadiusY="8" Stroke="{StaticResource Accent}" StrokeThickness="2"/></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource Card}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+      <Setter Property="Padding" Value="14,7"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Hover}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button">
+      <Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="22,10"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="b" Background="{StaticResource Accent}" CornerRadius="6" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource AccentDark}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Tab" TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+        <Border x:Name="b" CornerRadius="6" Padding="22,8" Background="Transparent"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Hover}"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Ink}"/><Setter Property="Foreground" Value="White"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="CheckBox"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style TargetType="TextBox"><Setter Property="Padding" Value="7,6"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style TargetType="ComboBox"><Setter Property="Padding" Value="8,6"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style x:Key="Row" TargetType="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="b" Padding="12,9" Background="Transparent" CornerRadius="6"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Hover}"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Hover}"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <BooleanToVisibilityConverter x:Key="Vis"/>
+
+    <!-- Общий выбор объектов: слева категории, справа список -->
+    <DataTemplate x:Key="Picker">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="270"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="6">
+          <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Current}" ItemContainerStyle="{StaticResource Row}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate><DataTemplate><DockPanel>
+              <CheckBox IsChecked="{Binding IsChecked}" Margin="0,0,10,0" Click="OnCategoryCheck" AutomationProperties.Name="{Binding Title}"/>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+        <Border Grid.Column="2" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="6">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="6,6,6,8">
+              <Button DockPanel.Dock="Right" Content="Снять все" Click="OnNone" Margin="8,0,0,0"/>
+              <Button DockPanel.Dock="Right" Content="Выбрать все" Click="OnAll" Margin="8,0,0,0"/>
+              <Button DockPanel.Dock="Right" Content="Добавить папку…" Click="OnAddFolder" Margin="8,0,0,0">
+                <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Current.Kind}" Value="folder"/><Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentControl}}" Value="export"/></MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></Button.Style>
+              </Button>
+              <Grid><TextBox x:Name="q" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Поиск"/>
+                <TextBlock Text="Поиск" Margin="10,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" IsHitTestVisible="False">
+                  <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=q}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Grid>
+            </DockPanel>
+            <Grid>
+              <ListBox ItemsSource="{Binding Current.View}" ItemContainerStyle="{StaticResource Row}" BorderThickness="0" Background="Transparent" KeyDown="OnListKey" MouseLeftButtonUp="OnListClick"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
+                <ListBox.ItemTemplate><DataTemplate><Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
+                  <CheckBox IsChecked="{Binding IsChecked}" Margin="0,0,12,0" AutomationProperties.Name="{Binding Title}"/>
+                  <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/></StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding Date}" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                  <TextBlock Grid.Column="3" Text="{Binding Size}" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" TextAlignment="Right"/>
+                </Grid></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock TextWrapping="Wrap" MaxWidth="400" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Text="Добавьте папки с проектами, чтобы перенести их вместе с сессиями.">
+                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Current.Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+            </Grid>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid>
+    <DockPanel Margin="24,18,24,20">
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14" LastChildFill="False">
+        <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="3">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="TabExport" Style="{StaticResource Tab}" Content="Экспорт" IsChecked="True" Checked="OnTab"/>
+            <RadioButton x:Name="TabImport" Style="{StaticResource Tab}" Content="Импорт" Checked="OnTab"/>
+          </StackPanel>
+        </Border>
+        <Button x:Name="WhereBtn" DockPanel.Dock="Right" Content="Где данные Claude" Click="OnWhere"/>
+        <Button DockPanel.Dock="Right" Content="Обновить" Click="OnRescan" Margin="0,0,8,0"/>
+      </DockPanel>
+
+      <Border x:Name="WherePanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,0,0,14">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+          <TextBlock x:Name="WhereText" Grid.ColumnSpan="3" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+          <TextBlock Grid.Row="1" Text="Приложение Claude" VerticalAlignment="Center" Margin="0,0,14,0"/>
+          <ComboBox x:Name="DataBox" Grid.Row="1" Grid.Column="1" SelectionChanged="OnRoot" AutomationProperties.Name="Папка приложения Claude"/>
+          <Button Grid.Row="1" Grid.Column="2" Content="Выбрать…" Margin="8,0,0,0" Click="OnPickData"/>
+          <TextBlock Grid.Row="2" Text="Claude Code" VerticalAlignment="Center" Margin="0,8,14,0"/>
+          <ComboBox x:Name="CodeBox" Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" SelectionChanged="OnRoot" AutomationProperties.Name="Папка Claude Code"/>
+          <Button Grid.Row="2" Grid.Column="2" Content="Выбрать…" Margin="8,8,0,0" Click="OnPickCode"/>
+        </Grid>
+      </Border>
+
+      <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource Warn}" CornerRadius="8" Padding="16,10" Margin="0,0,0,14">
+        <TextBlock x:Name="BannerText" TextWrapping="Wrap"/>
+      </Border>
+
+      <Grid>
+      <!-- Экспорт -->
+      <DockPanel x:Name="ExportPage">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+          <Button x:Name="ExportBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Экспортировать в файл…" Click="OnExport"/>
+          <StackPanel VerticalAlignment="Center"><TextBlock x:Name="ExportSum" FontWeight="SemiBold"/>
+            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,2,16,0" Text="Вход в аккаунт не переносится. В файле будет ваша переписка, поэтому не передавайте его посторонним."/></StackPanel>
+        </DockPanel>
+        <ContentControl x:Name="ExportPicker" Tag="export" Focusable="False" ContentTemplate="{StaticResource Picker}"/>
+      </DockPanel>
+
+      <!-- Импорт -->
+      <Grid x:Name="ImportPage" Visibility="Collapsed">
+        <Border x:Name="DropZone" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8">
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
+            <TextBlock FontSize="20" FontWeight="SemiBold" TextAlignment="Center" Text="Перетащите сюда файл переноса"/>
+            <TextBlock Margin="0,10,0,20" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource Muted}" Text="Это архив, созданный на вкладке «Экспорт» на другом ПК. Перед импортом один раз запустите Claude на этом ПК и войдите в аккаунт."/>
+            <Button Style="{StaticResource Primary}" HorizontalAlignment="Center" Content="Выбрать файл…" Click="OnOpen"/>
+          </StackPanel>
+        </Border>
+        <DockPanel x:Name="ImportLoaded" Visibility="Collapsed">
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12"><Button DockPanel.Dock="Right" Content="Другой файл…" Click="OnOpen"/><TextBlock x:Name="ImportInfo" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
+          <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+            <Button x:Name="ImportBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Импортировать" Click="OnImport"/>
+            <TextBlock x:Name="ImportSum" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0"/>
+            <TextBlock Text="Если уже есть на этом ПК:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox x:Name="ModeBox" SelectedIndex="0" MinWidth="230" HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.Name="Если уже есть на этом ПК">
+              <ComboBoxItem Content="заменять, если в файле новее"/><ComboBoxItem Content="оставлять как есть"/><ComboBoxItem Content="всегда заменять"/></ComboBox>
+          </DockPanel>
+          <Border x:Name="FoldersPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,12,0,0">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Куда положить папки проектов" Margin="0,0,0,8"/>
+              <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="FolderList"><ItemsControl.ItemTemplate><DataTemplate>
+                <Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding From}" ToolTip="{Binding From}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="→" Margin="12,0" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="2" Text="{Binding To, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding From}"/><Button Grid.Column="3" Content="Выбрать…" Margin="8,0,0,0" Click="OnPickTarget"/></Grid>
+              </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+            </DockPanel>
+          </Border>
+          <ContentControl x:Name="ImportPicker" Tag="import" Focusable="False" ContentTemplate="{StaticResource Picker}"/>
+        </DockPanel>
+      </Grid>
+      </Grid>
+    </DockPanel>
+
+    <!-- Ход работы и итог -->
+    <Grid x:Name="Overlay" Visibility="Collapsed" Background="#99F6F5F1">
+      <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="28,24" Width="560" MaxHeight="520" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <DockPanel>
+          <TextBlock x:Name="OvTitle" DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <StackPanel x:Name="OvButtons" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0"/>
+          <ProgressBar x:Name="OvBar" DockPanel.Dock="Top" Height="6" Maximum="1" Margin="0,16,0,0" Foreground="{StaticResource Accent}" Background="{StaticResource Hover}" BorderThickness="0"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><TextBlock x:Name="OvText" TextWrapping="Wrap" LineHeight="21"/></ScrollViewer>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

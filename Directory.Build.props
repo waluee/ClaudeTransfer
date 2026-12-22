@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- Промежуточные файлы держим вне сетевого диска: быстрее и без конфликтов между проектами -->
+    <BaseIntermediateOutputPath>$([System.IO.Path]::GetTempPath())ClaudeTransferBuild\$(MSBuildProjectName)\obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$([System.IO.Path]::GetTempPath())ClaudeTransferBuild\$(MSBuildProjectName)\bin\</BaseOutputPath>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateSupportedRuntime>true</GenerateSupportedRuntime>
+  </PropertyGroup>
+</Project>

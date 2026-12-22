@@ -2,8 +2,10 @@
         Title="Claude Transfer" Width="1040" Height="720" MinWidth="820" MinHeight="560" WindowStartupLocation="CenterScreen" Icon="app.ico"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
   <Window.Resources>
-    <SolidColorBrush x:Key="Bg" Color="#F6F5F1"/><SolidColorBrush x:Key="Card" Color="#FFFFFF"/><SolidColorBrush x:Key="Ink" Color="#23211E"/>
-    <SolidColorBrush x:Key="Muted" Color="#6B675F"/><SolidColorBrush x:Key="Line" Color="#DEDBD2"/><SolidColorBrush x:Key="Hover" Color="#EFEDE6"/>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Logo.xaml"/></ResourceDictionary.MergedDictionaries>
+    <SolidColorBrush x:Key="Bg" Color="#F6F5F1"/><SolidColorBrush x:Key="Card" Color="#FFFFFF"/><SolidColorBrush x:Key="Glass" Color="#B8FFFFFF"/><SolidColorBrush x:Key="Ink" Color="#23211E"/>
+    <SolidColorBrush x:Key="Muted" Color="#6B675F"/><SolidColorBrush x:Key="Line" Color="#DEDBD2"/><SolidColorBrush x:Key="Hover" Color="#14A8482A"/>
     <SolidColorBrush x:Key="Accent" Color="#A8482A"/><SolidColorBrush x:Key="AccentDark" Color="#8C3A20"/><SolidColorBrush x:Key="Warn" Color="#FBF0D9"/>
 
     <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Margin="-3" RadiusX="8" RadiusY="8" Stroke="{StaticResource Accent}" StrokeThickness="2"/></ControlTemplate></Setter.Value></Setter></Style>
@@ -33,9 +35,47 @@
           <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Ink}"/><Setter Property="Foreground" Value="White"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style TargetType="CheckBox"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
-    <Style TargetType="TextBox"><Setter Property="Padding" Value="7,6"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
-    <Style TargetType="ComboBox"><Setter Property="Padding" Value="8,6"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+        <StackPanel Orientation="Horizontal" Background="Transparent">
+          <Border x:Name="b" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="#A39D90" Background="{StaticResource Card}">
+            <Grid><Path x:Name="tick" Data="M3.5,7.8 L6.6,10.8 L11.8,4.6" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+              <Border x:Name="dash" Width="8" Height="2" Background="White" Visibility="Collapsed"/></Grid></Border>
+          <ContentPresenter VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+        </StackPanel>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Accent}"/><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/><Setter TargetName="tick" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="b" Property="Background" Value="{StaticResource Accent}"/><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/><Setter TargetName="dash" Property="Visibility" Value="Visible"/></Trigger>
+        </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Padding" Value="8,7"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Background" Value="{StaticResource Card}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem"><Setter Property="Padding" Value="10,7"/></Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Padding" Value="10,7"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox"><Grid>
+        <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+          <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="b" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6">
+            <Path Data="M0,0 L4,4 L8,0" Stroke="{StaticResource Muted}" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/></Border>
+            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
+        <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,7,32,7" MinHeight="19" VerticalAlignment="Center"/>
+        <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Placement="Bottom">
+          <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Margin="0,3,0,0" Padding="3" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="300"><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer></Border></Popup>
+      </Grid></ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Thumb" TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Background="#C9C3B6" Margin="2,0"/></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="ScrollBar"><Setter Property="Background" Value="Transparent"/><Style.Triggers><Trigger Property="Orientation" Value="Vertical"><Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
+        <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+        <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+        <Track.Thumb><Thumb Style="{StaticResource Thumb}"/></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter></Trigger></Style.Triggers></Style>
     <Style x:Key="Row" TargetType="ListBoxItem">
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
@@ -51,7 +91,7 @@
     <DataTemplate x:Key="Picker">
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="270"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="6">
+        <Border Background="{StaticResource Glass}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="6">
           <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Current}" ItemContainerStyle="{StaticResource Row}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate><DataTemplate><DockPanel>
               <CheckBox IsChecked="{Binding IsChecked}" Margin="0,0,10,0" Click="OnCategoryCheck" AutomationProperties.Name="{Binding Title}"/>
@@ -60,7 +100,7 @@
             </DockPanel></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
         </Border>
-        <Border Grid.Column="2" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="6">
+        <Border Grid.Column="2" Background="{StaticResource Glass}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="6">
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="6,6,6,8">
               <Button DockPanel.Dock="Right" Content="Снять все" Click="OnNone" Margin="8,0,0,0"/>
@@ -93,12 +133,19 @@
         </Border>
       </Grid>
     </DataTemplate>
+    </ResourceDictionary>
   </Window.Resources>
 
   <Grid>
+    <!-- Большой логотип на фоне, уходит за нижний правый край -->
+    <Canvas ClipToBounds="True" IsHitTestVisible="False">
+      <Path Data="{StaticResource Logo}" Fill="#D97757" Opacity="0.2" Stretch="Uniform" Width="760" Height="760" Canvas.Right="-150" Canvas.Bottom="-150"/>
+    </Canvas>
     <DockPanel Margin="24,18,24,20">
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14" LastChildFill="False">
-        <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="3">
+        <Path Data="{StaticResource Logo}" Fill="#C8623F" Stretch="Uniform" Width="34" Height="34" VerticalAlignment="Center"/>
+        <TextBlock Text="Claude Transfer" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,28,2"/>
+        <Border Background="{StaticResource Glass}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="3">
           <StackPanel Orientation="Horizontal">
             <RadioButton x:Name="TabExport" Style="{StaticResource Tab}" Content="Экспорт" IsChecked="True" Checked="OnTab"/>
             <RadioButton x:Name="TabImport" Style="{StaticResource Tab}" Content="Импорт" Checked="OnTab"/>
@@ -108,7 +155,7 @@
         <Button DockPanel.Dock="Right" Content="Обновить" Click="OnRescan" Margin="0,0,8,0"/>
       </DockPanel>
 
-      <Border x:Name="WherePanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,0,0,14">
+      <Border x:Name="WherePanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource Glass}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
@@ -122,7 +169,7 @@
         </Grid>
       </Border>
 
-      <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource Warn}" CornerRadius="8" Padding="16,10" Margin="0,0,0,14">
+      <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource Warn}" CornerRadius="12" Padding="16,10" Margin="0,0,0,14">
         <TextBlock x:Name="BannerText" TextWrapping="Wrap"/>
       </Border>
 
@@ -131,15 +178,16 @@
       <DockPanel x:Name="ExportPage">
         <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
           <Button x:Name="ExportBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Экспортировать в файл…" Click="OnExport"/>
+          <CheckBox x:Name="EncryptBox" DockPanel.Dock="Right" Content="Зашифровать" Padding="8,0,0,0" Margin="0,0,20,0" Checked="OnEncrypt" Unchecked="OnEncrypt"/>
           <StackPanel VerticalAlignment="Center"><TextBlock x:Name="ExportSum" FontWeight="SemiBold"/>
-            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,2,16,0" Text="Вход в аккаунт не переносится. В файле будет ваша переписка, поэтому не передавайте его посторонним."/></StackPanel>
+            <TextBlock x:Name="ExportNote" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,2,16,0"/></StackPanel>
         </DockPanel>
         <ContentControl x:Name="ExportPicker" Tag="export" Focusable="False" ContentTemplate="{StaticResource Picker}"/>
       </DockPanel>
 
       <!-- Импорт -->
       <Grid x:Name="ImportPage" Visibility="Collapsed">
-        <Border x:Name="DropZone" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8">
+        <Border x:Name="DropZone" Background="{StaticResource Glass}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12">
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
             <TextBlock FontSize="20" FontWeight="SemiBold" TextAlignment="Center" Text="Перетащите сюда файл переноса"/>
             <TextBlock Margin="0,10,0,20" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource Muted}" Text="Это архив, созданный на вкладке «Экспорт» на другом ПК. Перед импортом один раз запустите Claude на этом ПК и войдите в аккаунт."/>
@@ -155,7 +203,7 @@
             <ComboBox x:Name="ModeBox" SelectedIndex="0" MinWidth="230" HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.Name="Если уже есть на этом ПК">
               <ComboBoxItem Content="заменять, если в файле новее"/><ComboBoxItem Content="оставлять как есть"/><ComboBoxItem Content="всегда заменять"/></ComboBox>
           </DockPanel>
-          <Border x:Name="FoldersPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,12,0,0">
+          <Border x:Name="FoldersPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{StaticResource Glass}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,12,0,0">
             <DockPanel>
               <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Куда положить папки проектов" Margin="0,0,0,8"/>
               <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="FolderList"><ItemsControl.ItemTemplate><DataTemplate>
@@ -173,11 +221,15 @@
 
     <!-- Ход работы и итог -->
     <Grid x:Name="Overlay" Visibility="Collapsed" Background="#99F6F5F1">
-      <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="28,24" Width="560" MaxHeight="520" VerticalAlignment="Center" HorizontalAlignment="Center">
+      <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="28,24" Width="640" MaxHeight="520" VerticalAlignment="Center" HorizontalAlignment="Center">
         <DockPanel>
           <TextBlock x:Name="OvTitle" DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
           <StackPanel x:Name="OvButtons" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0"/>
           <ProgressBar x:Name="OvBar" DockPanel.Dock="Top" Height="6" Maximum="1" Margin="0,16,0,0" Foreground="{StaticResource Accent}" Background="{StaticResource Hover}" BorderThickness="0"/>
+          <StackPanel x:Name="KeyPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,16,0,0">
+            <TextBox x:Name="KeyBox" FontFamily="Consolas" FontSize="17" AutomationProperties.Name="Ключ"/>
+            <TextBlock x:Name="KeyNote" TextWrapping="Wrap" Foreground="{StaticResource Accent}" Margin="0,8,0,0"/>
+          </StackPanel>
           <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><TextBlock x:Name="OvText" TextWrapping="Wrap" LineHeight="21"/></ScrollViewer>
         </DockPanel>
       </Border>

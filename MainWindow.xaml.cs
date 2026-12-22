@@ -16,6 +16,7 @@ namespace ClaudeTransfer
     public partial class MainWindow : Window
     {
         readonly string home; // задан только при проверке программы на другом профиле
+        readonly string savePath;
         string dataPick, codePick, scanError;
         Env env;
         Archive archive;
@@ -24,14 +25,15 @@ namespace ClaudeTransfer
         readonly PickerVM exp = new PickerVM(), imp = new PickerVM();
         readonly ObservableCollection<FolderVM> folders = new ObservableCollection<FolderVM>();
 
-        public MainWindow(string home, string open)
+        public MainWindow(string home, string open, string save = null)
         {
-            this.home = home;
+            this.home = home; savePath = home == null ? null : save;
             InitializeComponent();
             ExportPicker.Content = exp; ImportPicker.Content = imp; FolderList.ItemsSource = folders;
+            OnEncrypt(null, null);
             exp.Changed += () => { ExportSum.Text = exp.Summary; ExportBtn.IsEnabled = exp.Selected.Count > 0; };
             imp.Changed += OnImportSelection;
-            Closing += (_, e) => { if (busy) { e.Cancel = true; cts?.Cancel(); } };
+            Closing += (_, e) => { if (busy) { e.Cancel = true; cts?.Cancel(); } else if (!MayLoseKey()) e.Cancel = true; };
             Closed += (_, e) => archive?.Dispose();
             Loaded += async (_, e) =>
             {
@@ -164,18 +166,59 @@ namespace ClaudeTransfer
 
         // ---------- экспорт ----------
 
+        void OnEncrypt(object s, RoutedEventArgs e) => ExportNote.Text = EncryptBox.IsChecked == true
+            ? "Программа создаст ключ. Без него файл не открыть, восстановить ключ нельзя."
+            : "Вход в аккаунт не переносится. В файле будет ваша переписка, поэтому не передавайте его посторонним.";
+
         async void OnExport(object s, RoutedEventArgs e)
         {
             var items = exp.Selected;
-            var d = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить файл переноса", FileName = "claude-transfer_" + DateTime.Now.ToString("yyyy-MM-dd") + ".zip", Filter = "Файл переноса (*.zip)|*.zip" };
-            if (d.ShowDialog(this) != true) return;
-            var r = await Work("Экспортирую…", (p, ct) => Exporter.Export(env, items, d.FileName, p, ct));
+            var key = EncryptBox.IsChecked == true ? TransferKey.Generate() : null;
+            var ext = key == null ? ".zip" : ".ctenc";
+            var d = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить файл переноса", FileName = "claude-transfer_" + DateTime.Now.ToString("yyyy-MM-dd") + ext, DefaultExt = ext, Filter = key == null ? "Файл переноса (*.zip)|*.zip" : "Зашифрованный файл переноса (*.ctenc)|*.ctenc" };
+            if (savePath != null) d.FileName = savePath;
+            else if (d.ShowDialog(this) != true) return;
+            var r = await Work("Экспортирую…", (p, ct) => Exporter.Export(env, items, d.FileName, p, ct, key));
             if (r == null) return;
             var keys = items.Where(i => i.Sensitive).Select(i => i.Title).ToList();
             Result("Экспорт готов", "Файл: " + d.FileName + "\nРазмер: " + Fs.Size(r.Bytes) + ", объектов: " + r.Done +
                 "\n\nСкопируйте этот файл и ClaudeTransfer.exe на другой ПК и откройте вкладку «Импорт»." +
                 (keys.Count > 0 ? "\n\nВ файле могут быть ключи доступа: " + string.Join(", ", keys) + "." : "") + List("Не прочитано", r.Warnings),
                 Btn("Показать в папке", () => Process.Start("explorer.exe", "/select,\"" + d.FileName + "\"")));
+            if (key != null) ShowKey(key, d.FileName);
+        }
+
+        bool keyAtRisk; // ключ показан, но ещё не скопирован и не сохранён
+        bool MayLoseKey()
+        {
+            if (keyAtRisk && MessageBox.Show(this, "Ключ не скопирован и не сохранён. Без него файл не открыть.\n\nВсё равно закрыть?", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
+            keyAtRisk = false;
+            return true;
+        }
+
+        /// <summary>Ключ показывается один раз: программа нигде его не хранит.</summary>
+        void ShowKey(string key, string file)
+        {
+            OvTitle.Text = "Экспорт готов. Сохраните ключ";
+            KeyPanel.Visibility = Visibility.Visible;
+            KeyBox.IsReadOnly = true; KeyBox.Text = key;
+            KeyNote.Text = "Ключ показывается один раз. Он понадобится при импорте. Храните его отдельно от файла.";
+            var copy = Btn("Скопировать ключ", null);
+            keyAtRisk = true;
+            copy.Click += (_, e) =>
+            {
+                try { Clipboard.SetDataObject(key, true); copy.Content = "Скопировано"; keyAtRisk = false; }
+                catch (System.Runtime.InteropServices.ExternalException) { KeyBox.Focus(); KeyBox.SelectAll(); KeyNote.Text = "Буфер обмена занят другой программой. Ключ выделен, нажмите Ctrl+C."; }
+            };
+            var save = Btn("Сохранить ключ…", () =>
+            {
+                var d = new Microsoft.Win32.SaveFileDialog { Title = "Сохранить ключ", FileName = Path.GetFileNameWithoutExtension(file) + "_ключ.txt", Filter = "Текст (*.txt)|*.txt" };
+                if (d.ShowDialog(this) != true) return;
+                File.WriteAllText(d.FileName, "Ключ Claude Transfer для файла " + Path.GetFileName(file) + ":\r\n" + key + "\r\n", System.Text.Encoding.UTF8);
+                keyAtRisk = false;
+            });
+            OvButtons.Children.Insert(0, save); OvButtons.Children.Insert(0, copy);
+            copy.Margin = new Thickness(0);
         }
 
         // ---------- импорт ----------
@@ -183,28 +226,45 @@ namespace ClaudeTransfer
         void OnDragOver(object s, DragEventArgs e) { e.Effects = !busy && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; }
         async void OnDrop(object s, DragEventArgs e)
         {
-            if (busy || !(e.Data.GetData(DataFormats.FileDrop) is string[] f) || f.Length == 0) return;
+            if (busy || keyAtRisk || !(e.Data.GetData(DataFormats.FileDrop) is string[] f) || f.Length == 0) return;
             TabImport.IsChecked = true;
             await Open(f[0]);
         }
         async void OnOpen(object s, RoutedEventArgs e)
         {
-            var d = new Microsoft.Win32.OpenFileDialog { Title = "Файл переноса", Filter = "Файл переноса (*.zip)|*.zip|Все файлы|*.*" };
+            var d = new Microsoft.Win32.OpenFileDialog { Title = "Файл переноса", Filter = "Файлы переноса (*.zip, *.ctenc)|*.zip;*.ctenc|Все файлы|*.*" };
             if (d.ShowDialog(this) == true) await Open(d.FileName);
         }
 
-        async Task Open(string file)
+        void AskKey(string file, string error)
+        {
+            Show("Введите ключ", "Файл " + Path.GetFileName(file) + " зашифрован. Нужен ключ, который программа показала при экспорте.", false);
+            busy = false;
+            OvBar.Visibility = Visibility.Collapsed; KeyPanel.Visibility = Visibility.Visible;
+            KeyBox.IsReadOnly = false; KeyBox.Text = lastKey ?? ""; KeyNote.Text = error ?? "";
+            OvButtons.Children.Add(Btn("Отмена", () => { lastKey = null; HideOverlay(); }));
+            var ok = Btn("Открыть", async () => { lastKey = KeyBox.Text; await Open(file, lastKey); });
+            ok.Style = (Style)FindResource("Primary"); ok.Padding = new Thickness(22, 8, 22, 8); ok.IsDefault = true;
+            OvButtons.Children.Add(ok);
+            KeyBox.Focus(); KeyBox.SelectAll();
+        }
+        string lastKey;
+
+        async Task Open(string file, string key = null)
         {
             Show("Открываю файл…", file, true);
-            Archive a = null; string error = null;
-            try { a = await Task.Run(() => new Archive(file)); }
+            Archive a = null; string error = null, keyError = null;
+            try { a = await Task.Run(() => new Archive(file, key)); }
+            catch (KeyException e) { keyError = e.Message; }
             catch (Exception e) { error = e is InvalidDataException && !e.Message.Contains("Claude Transfer") && !e.Message.Contains("Архив создан") ? "Файл повреждён или это не файл переноса." : e.Message; }
             HideOverlay();
+            if (keyError != null) { AskKey(file, key == null ? null : keyError); return; }
+            lastKey = null;
             if (a == null) { MessageBox.Show(this, error, Title, MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             archive?.Dispose();
             archive = a;
             DateTime.TryParse(a.Manifest.CreatedAt, out var t);
-            ImportInfo.Text = Path.GetFileName(file) + " · создан " + t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+            ImportInfo.Text = Path.GetFileName(file) + " · создан " + t.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + (a.Encrypted ? " · зашифрован" : "");
             LoadFolders();
             imp.Load(a.Manifest.Items, false, i => true);
             DropZone.Visibility = Visibility.Collapsed; ImportLoaded.Visibility = Visibility.Visible;
@@ -311,6 +371,7 @@ namespace ClaudeTransfer
         void Show(string title, string text, bool endless)
         {
             busy = true;
+            KeyPanel.Visibility = Visibility.Collapsed; KeyBox.Text = "";
             OvTitle.Text = title; OvText.Text = text; OvButtons.Children.Clear();
             OvBar.Visibility = Visibility.Visible; OvBar.IsIndeterminate = endless; OvBar.Value = 0;
             Overlay.Visibility = Visibility.Visible;
@@ -323,7 +384,7 @@ namespace ClaudeTransfer
             busy = false;
             OvBar.Visibility = Visibility.Collapsed;
             if (extra != null) OvButtons.Children.Add(extra);
-            var ok = Btn("Готово", HideOverlay);
+            var ok = Btn("Готово", () => { if (MayLoseKey()) HideOverlay(); });
             ok.Style = (Style)FindResource("Primary"); ok.Padding = new Thickness(22, 8, 22, 8);
             OvButtons.Children.Add(ok);
             ok.Focus();
@@ -331,7 +392,7 @@ namespace ClaudeTransfer
         static Button Btn(string text, Action a)
         {
             var b = new Button { Content = text, Margin = new Thickness(8, 0, 0, 0) };
-            b.Click += (_, e) => a();
+            if (a != null) b.Click += (_, e) => a();
             return b;
         }
         static string List(string title, List<string> l) => l.Count == 0 ? "" : "\n\n" + title + " (" + l.Count + "):\n" + string.Join("\n", l.Take(30).Select(x => "• " + x)) + (l.Count > 30 ? "\n…и ещё " + (l.Count - 30) : "");

@@ -23,7 +23,7 @@ static class Tests
         var tmp = Path.Combine(a[1], a[0]);
         if (Fs.DirExists(tmp)) Directory.Delete(Fs.Long(tmp), true);
         Directory.CreateDirectory(tmp);
-        if (a[0] == "synthetic") { Synthetic(tmp); Detection(tmp); Hostile(tmp); } else Real(tmp);
+        if (a[0] == "synthetic") { Synthetic(tmp); Detection(tmp); Hostile(tmp); Encryption(tmp); } else Real(tmp);
         Console.WriteLine(a[0] + ": passed " + passed + ", failed " + failed);
         return failed;
     }
@@ -214,6 +214,57 @@ static class Tests
         try { new Archive(bad); Ok(false, "не архив"); } catch (InvalidDataException) { Ok(true, ""); }
     }
 
+    static void Throws<T>(Action a, string what) where T : Exception
+    {
+        try { a(); Ok(false, what + ": ошибки не было"); } catch (T) { Ok(true, what); } catch (Exception e) { Ok(false, what + ": " + e.GetType().Name + " " + e.Message); }
+    }
+
+    static void Encryption(string tmp)
+    {
+        var home = Path.Combine(tmp, "enc");
+        var skill = Path.Combine(home, ".claude", "skills", "big");
+        W(Path.Combine(skill, "SKILL.md"), "МЕТКА-ОТКРЫТОГО-ТЕКСТА");
+        var rnd = new Random(7); var big = new byte[300000]; rnd.NextBytes(big);
+        File.WriteAllBytes(Path.Combine(skill, "a.png"), big); // без сжатия, больше четырёх блоков
+        var src = Env.Detect(home);
+        string key = TransferKey.Generate(), f = Path.Combine(tmp, "e.ctenc");
+        Eq(key.Length, 39, "длина ключа"); Ok(key != TransferKey.Generate(), "ключи разные");
+        Exporter.Export(src, new Scanner(src).Scan(), f, null, default, key);
+        var raw = File.ReadAllBytes(f);
+        var latin = Encoding.GetEncoding(28591).GetString(raw);
+        Ok(!latin.Contains("manifest.json") && !latin.Contains("SKILL.md") && !latin.Contains("PK\u0003\u0004"), "в файле не видно содержимого");
+        Throws<KeyException>(() => new Archive(f), "без ключа");
+        Throws<KeyException>(() => new Archive(f, TransferKey.Generate()), "чужой ключ");
+        Throws<KeyException>(() => new Archive(f, "1234"), "короткий ключ");
+        var h2 = Path.Combine(tmp, "enc2");
+        using (var a = new Archive(f, " " + key.ToLower().Replace("-", " ") + "\r\n"))
+        {
+            Ok(a.Encrypted, "признак шифрования");
+            Eq(new Importer(Env.Detect(h2), a, Conflict.Newer).Run(a.Manifest.Items).Warnings.Count, 0, "импорт зашифрованного");
+        }
+        Ok(File.ReadAllBytes(Path.Combine(h2, ".claude", "skills", "big", "a.png")).SequenceEqual(big), "данные совпадают");
+
+        // Порча, обрезка по границе блока и перестановка блоков
+        int hd = 72, bl = 65600;
+        void Bad(byte[] b, string what)
+        {
+            var p = Path.Combine(tmp, "bad.ctenc"); File.WriteAllBytes(p, b);
+            Throws<InvalidDataException>(() => { using (var a = new Archive(p, key)) foreach (var i in a.Manifest.Items) foreach (var e in a.Entries(i)) using (var s = e.Open()) s.CopyTo(Stream.Null); }, what);
+        }
+        var x = (byte[])raw.Clone(); x[hd + bl + 1000] ^= 1; Bad(x, "изменён байт");
+        Bad(raw.Take(hd + 2 * bl).ToArray(), "обрезан по границе блока");
+        Bad(raw.Take(raw.Length - 5).ToArray(), "обрезан хвост");
+        x = (byte[])raw.Clone(); Array.Copy(raw, hd + bl, x, hd + 2 * bl, bl); Array.Copy(raw, hd + 2 * bl, x, hd + bl, bl); Bad(x, "блоки переставлены");
+
+        // Размеры около границ блока
+        foreach (var n in new[] { 0, 1, 65535, 65536, 65537, 131072 })
+        {
+            var m = new MemoryStream(); var data = big.Take(n).ToArray();
+            using (var e = new EncryptStream(m, key)) { e.Write(data, 0, n); e.Complete(); }
+            using (var d = new DecryptStream(m, key)) { var o = new MemoryStream(); d.CopyTo(o); Ok(d.Length == n && o.ToArray().SequenceEqual(data), "размер " + n); }
+        }
+    }
+
     static void Real(string tmp)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -223,11 +274,12 @@ static class Tests
         foreach (var g in items.GroupBy(i => i.Kind)) Console.WriteLine("  " + g.Key + ": " + g.Count() + ", " + Fs.Size(g.Sum(i => i.Bytes)) + " — " + string.Join("; ", g.Take(3).Select(i => i.Title)));
         Console.WriteLine("scan " + sw.ElapsedMilliseconds + " ms");
         foreach (var i in items.Where(i => i.Kind == Kinds.Desktop)) Ok(i.ProjectCwd != null && Env.Slug(i.ProjectCwd) == i.ProjectDir, "правило имени папки: " + i.Title);
-        var file = Path.Combine(tmp, "real.zip");
-        var r = Exporter.Export(src, items, file);
+        var file = Path.Combine(tmp, "real.ctenc");
+        var key = TransferKey.Generate();
+        var r = Exporter.Export(src, items, file, null, default, key);
         Console.WriteLine("export " + sw.ElapsedMilliseconds + " ms, " + r.Files + " файлов, " + Fs.Size(r.Bytes) + "\n" + string.Join("\n", r.Warnings.Take(5)));
         var env = FakeTarget(Path.Combine(tmp, "Другой ПК"));
-        using (var arc = new Archive(file))
+        using (var arc = new Archive(file, key))
         {
             var ir = new Importer(env, arc, Conflict.Newer).Run(arc.Manifest.Items);
             Console.WriteLine("import " + sw.ElapsedMilliseconds + " ms, " + ir.Files + " файлов\n" + string.Join("\n", ir.Warnings.Take(5)));

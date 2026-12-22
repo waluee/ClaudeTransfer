@@ -8,7 +8,7 @@
     <StartupObject>ClaudeTransfer.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
@@ -19,7 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Program.cs;MainWindow.xaml.cs;ViewModels.cs;Core\*.cs" />
-    <Page Include="MainWindow.xaml" />
+    <Page Include="MainWindow.xaml;Logo.xaml" />
     <Resource Include="app.ico" />
     <!-- Библиотека вшивается в exe, чтобы приложение было одним файлом -->
     <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\net45\Newtonsoft.Json.dll" LogicalName="Newtonsoft.Json.dll" />

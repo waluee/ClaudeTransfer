@@ -18,16 +18,21 @@ namespace ClaudeTransfer.Core
         public readonly Manifest Manifest;
         public readonly string File;
         readonly FileStream stream;
+        readonly Stream plain;
+        public bool Encrypted => plain != stream;
         readonly ZipArchive zip;
         readonly ILookup<int, ZipArchiveEntry> byItem;
 
-        public Archive(string file)
+        /// <summary>Зашифрованный файл без ключа или с чужим ключом даёт KeyException.</summary>
+        public Archive(string file, string key = null)
         {
             File = file;
             stream = new FileStream(Fs.Long(file), FileMode.Open, FileAccess.Read, FileShare.Read);
             try
             {
-                zip = new ZipArchive(stream, ZipArchiveMode.Read, true, Encoding.UTF8);
+                plain = stream;
+                if (DecryptStream.IsEncrypted(stream)) plain = new DecryptStream(stream, key ?? throw new KeyException("Файл зашифрован."));
+                zip = new ZipArchive(plain, ZipArchiveMode.Read, true, Encoding.UTF8);
                 var e = zip.GetEntry("manifest.json") ?? throw new InvalidDataException("Это не архив Claude Transfer: внутри нет описания.");
                 using (var r = new StreamReader(e.Open(), Encoding.UTF8))
                     Manifest = JsonConvert.DeserializeObject<Manifest>(r.ReadToEnd(), new JsonSerializerSettings { DateParseHandling = DateParseHandling.None });
@@ -39,7 +44,7 @@ namespace ClaudeTransfer.Core
             catch { Dispose(); throw; }
         }
         public IEnumerable<ZipArchiveEntry> Entries(Item i) => byItem[i.Index];
-        public void Dispose() { zip?.Dispose(); stream.Dispose(); }
+        public void Dispose() { zip?.Dispose(); plain?.Dispose(); stream.Dispose(); }
     }
 
     public class Importer

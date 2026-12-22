@@ -14,7 +14,7 @@ namespace ClaudeTransfer.Core
         static readonly HashSet<string> Packed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { ".zip", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mp3", ".7z", ".rar", ".gz", ".docx", ".xlsx", ".pptx", ".woff2" };
 
-        public static Report Export(Env env, IList<Item> items, string file, IProgress<Progress> progress = null, CancellationToken ct = default)
+        public static Report Export(Env env, IList<Item> items, string file, IProgress<Progress> progress = null, CancellationToken ct = default, string key = null)
         {
             var rep = new Report();
             var m = new Manifest
@@ -33,7 +33,9 @@ namespace ClaudeTransfer.Core
             try
             {
                 using (var fs = new FileStream(Fs.Long(part), FileMode.Create, FileAccess.ReadWrite))
-                using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, true, Encoding.UTF8))
+                using (var enc = key == null ? null : new EncryptStream(fs, key))
+                {
+                using (var zip = new ZipArchive((Stream)enc ?? fs, ZipArchiveMode.Create, true, Encoding.UTF8))
                 {
                     for (int n = 0; n < items.Count; n++)
                     {
@@ -74,6 +76,8 @@ namespace ClaudeTransfer.Core
                     }
                     using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open(), new UTF8Encoding(false)))
                         w.Write(JsonConvert.SerializeObject(m, Formatting.Indented, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore }));
+                }
+                enc?.Complete();
                 }
                 if (Fs.FileExists(file)) File.Delete(Fs.Long(file));
                 File.Move(Fs.Long(part), Fs.Long(file));

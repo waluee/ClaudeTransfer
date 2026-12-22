@@ -388,6 +388,10 @@ namespace ClaudeTransfer.Core
         public bool Sensitive, Optional;
         public JObject Payload;
         public int Index;
+        /// <summary>Только для облака: где сессия лежала сначала и с какого ПК пришла эта версия.</summary>
+        public string Origin, Device;
+        /// <summary>Версии, которые уже сохранены отдельными копиями: их можно заменить этой.</summary>
+        public List<string> Over;
         [JsonIgnore] public List<Source> Sources = new List<Source>();
     }
 

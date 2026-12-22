@@ -84,6 +84,8 @@ namespace ClaudeTransfer.Core
         readonly Report rep = new Report();
         readonly string stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
         ZipArchive backup; FileStream backupStream;
+        /// <summary>Куда складывать прежние версии. Облако хранит свои отдельно.</summary>
+        public string BackupDir;
         readonly HashSet<string> backedUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public Importer(Env env, Archive archive, Conflict mode, IDictionary<string, string> folders = null, Func<Item, string[]> targets = null)
@@ -471,8 +473,9 @@ namespace ClaudeTransfer.Core
             if (!Fs.FileExists(file) || !backedUp.Add(file)) return;
             if (backup == null)
             {
-                rep.Backup = Path.Combine(env.Home, "AITransfer-backup", "backup_" + stamp + ".zip");
-                for (int n = 2; Fs.FileExists(rep.Backup); n++) rep.Backup = Path.Combine(env.Home, "AITransfer-backup", "backup_" + stamp + "_" + n + ".zip");
+                var dir = BackupDir ?? Path.Combine(env.Home, "AITransfer-backup");
+                rep.Backup = Path.Combine(dir, "backup_" + stamp + ".zip");
+                for (int n = 2; Fs.FileExists(rep.Backup); n++) rep.Backup = Path.Combine(dir, "backup_" + stamp + "_" + n + ".zip");
                 Fs.MkDir(Path.GetDirectoryName(rep.Backup));
                 backupStream = new FileStream(Fs.Long(rep.Backup), FileMode.CreateNew);
                 backup = new ZipArchive(backupStream, ZipArchiveMode.Create, true, Encoding.UTF8);

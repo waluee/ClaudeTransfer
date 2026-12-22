@@ -31,7 +31,7 @@ namespace ClaudeTransfer
         readonly PickerVM exp = new PickerVM(), imp = new PickerVM(), syn = new PickerVM();
         readonly ObservableCollection<FolderVM> folders = new ObservableCollection<FolderVM>();
 
-        public MainWindow(string home, string open, string save = null)
+        public MainWindow(string home, string open, string save = null, bool alone = true)
         {
             this.home = home; savePath = home == null ? null : save;
             InitializeComponent();
@@ -45,8 +45,9 @@ namespace ClaudeTransfer
             exp.Changed += () => { ExportSum.Text = exp.Summary; ExportBtn.IsEnabled = exp.Selected.Count > 0; };
             imp.Changed += OnImportSelection;
             syn.Changed += () => { SyncSum.Text = syn.Summary; SyncBtn.IsEnabled = syn.Selected.Count > 0; };
-            Closing += (_, e) => { if (busy) { e.Cancel = true; cts?.Cancel(); } else if (!MayLoseKey()) e.Cancel = true; };
-            Closed += (_, e) => archive?.Dispose();
+            Closing += (_, e) => { if (busy) { e.Cancel = true; cts?.Cancel(); } else if (HideInstead()) e.Cancel = true; else if (!MayLoseKey()) { e.Cancel = true; quit = false; } };
+            Closed += (_, e) => { archive?.Dispose(); EndCloud(); };
+            InitCloud(alone); ShowCloud();
             Loaded += async (_, e) =>
             {
                 await Rescan();
@@ -290,12 +291,20 @@ namespace ClaudeTransfer
             if (SystemParameters.ClientAreaAnimation) SpinIcon.RenderTransform.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, new Duration(TimeSpan.FromMilliseconds(500))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
             await Rescan();
         }
-        void OnWhere(object s, RoutedEventArgs e) => Expand(WherePanel, !opened.Contains(WherePanel));
+        void OnWhere(object s, RoutedEventArgs e) { bool on = !opened.Contains(WherePanel) || !opened.Contains(DrivePanel); Expand(DrivePanel, on); Expand(WherePanel, on); }
 
         async void OnRoot(object s, SelectionChangedEventArgs e)
         {
             if (filling || busy) return;
             dataPick = DataBox.SelectedItem as string; codePick = CodeBox.SelectedItem as string; codexPick = CodexBox.SelectedItem as string;
+            await Repick();
+        }
+
+        /// <summary>Выбранные папки запоминаются: фоновая синхронизация работает с ними же.</summary>
+        async Task Repick()
+        {
+            var c = agent.Config; c.Data = dataPick; c.Code = codePick; c.Codex = codexPick;
+            if (c.Connected) { c.Save(); if (!agent.Active) agent.Apply(false); }
             await Rescan();
         }
 
@@ -305,7 +314,7 @@ namespace ClaudeTransfer
             if (p == null) return;
             var r = await Task.Run(() => Env.FindInside(p, Env.IsDataRoot));
             if (r == null) { MessageBox.Show(this, "В этой папке нет данных приложения Claude.", Title); return; }
-            dataPick = r; await Rescan();
+            dataPick = r; await Repick();
         }
 
         async void OnPickCode(object s, RoutedEventArgs e)
@@ -315,7 +324,7 @@ namespace ClaudeTransfer
             var dot = Path.Combine(p, ".claude");
             var r = Env.IsClaudeDir(dot) ? dot : Env.IsClaudeDir(p) ? p : null;
             if (r == null) { MessageBox.Show(this, "В этой папке нет данных Claude Code.", Title); return; }
-            codePick = r; await Rescan();
+            codePick = r; await Repick();
         }
 
         async void OnPickCodex(object s, RoutedEventArgs e)
@@ -325,7 +334,7 @@ namespace ClaudeTransfer
             var dot = Path.Combine(p, ".codex");
             var r = Env.IsCodexDir(dot) ? dot : Env.IsCodexDir(p) ? p : null;
             if (r == null) { MessageBox.Show(this, "В этой папке нет данных Codex.", Title); return; }
-            codexPick = r; await Rescan();
+            codexPick = r; await Repick();
         }
 
         static string PickFolder(string text, string start)
@@ -592,10 +601,15 @@ namespace ClaudeTransfer
             var last = Stopwatch.StartNew(); long told = -100;
             var ui = new Progress<Progress>(p => { if (busy && !cts.IsCancellationRequested) { OvBar.Value = p.Fraction; OvText.Text = p.Text; } });
             var thin = new Throttle(p => { if (last.ElapsedMilliseconds - told > 60) { told = last.ElapsedMilliseconds; ((IProgress<Progress>)ui).Report(p); } });
-            try { return await Task.Run(() => run(thin, cts.Token)); }
+            bool mine = false;
+            try
+            {
+                await agent.Gate.WaitAsync(cts.Token); mine = true; // фоновая синхронизация могла начаться раньше
+                return await Task.Run(() => run(thin, cts.Token));
+            }
             catch (OperationCanceledException) { Result("Отменено", "Уже перенесённое осталось на месте. Операцию можно запустить снова."); }
             catch (Exception e) { Result("Не получилось", e.Message); }
-            finally { busy = false; }
+            finally { busy = false; if (mine) agent.Gate.Release(); }
             return null;
         }
         class Throttle : IProgress<Progress> { readonly Action<Progress> f; public Throttle(Action<Progress> f) { this.f = f; } public void Report(Progress p) => f(p); }

@@ -7,7 +7,7 @@ using System.Text;
 using ClaudeTransfer.Core;
 using Newtonsoft.Json.Linq;
 
-static class Tests
+static partial class Tests
 {
     static int failed, passed;
     static void Ok(bool c, string what) { if (c) passed++; else { failed++; Console.WriteLine("  FAIL " + what); } }
@@ -23,7 +23,7 @@ static class Tests
         var tmp = Path.GetFullPath(Path.Combine(a[1], a[0]));
         if (Fs.DirExists(tmp)) Directory.Delete(Fs.Long(tmp), true);
         Directory.CreateDirectory(tmp);
-        if (a[0] == "synthetic") { Synthetic(tmp); Detection(tmp); Hostile(tmp); Encryption(tmp); } else if (a[0] == "gpt") { Codex(tmp); Chats(tmp); Syncing(tmp); Units(); } else Real(tmp);
+        if (a[0] == "synthetic") { Synthetic(tmp); Detection(tmp); Hostile(tmp); Encryption(tmp); } else if (a[0] == "gpt") { Codex(tmp); Chats(tmp); Syncing(tmp); Units(); } else if (a[0] == "cloud") { Cloud(tmp); Twins(tmp); Google(tmp); Moments(tmp); } else Real(tmp);
         Console.WriteLine(a[0] + ": passed " + passed + ", failed " + failed);
         return failed;
     }

@@ -160,10 +160,44 @@
             <RadioButton x:Name="TabSync" GroupName="tab" Style="{StaticResource Tab}" Content="Синхронизация" Checked="OnTab"/>
           </StackPanel>
         </Border>
-        <Button x:Name="WhereBtn" DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE713;" Click="OnWhere" ToolTip="Где лежат данные" AutomationProperties.Name="Где лежат данные"/>
+        <Button x:Name="WhereBtn" DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE713;" Click="OnWhere" ToolTip="Настройки" AutomationProperties.Name="Настройки"/>
         <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Click="OnRescan" Margin="0,0,8,0" ToolTip="Обновить" AutomationProperties.Name="Обновить">
           <TextBlock x:Name="SpinIcon" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform/></TextBlock.RenderTransform></TextBlock></Button>
+        <Button x:Name="CloudBtn" DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Click="OnCloud" Margin="0,0,8,0" AutomationProperties.Name="Синхронизировать с Google Диском"><TextBlock x:Name="CloudIcon" Text="&#xE753;"/></Button>
       </DockPanel>
+
+      <Border x:Name="DrivePanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Glass}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
+        <Grid>
+          <DockPanel x:Name="CloudOff">
+            <Button DockPanel.Dock="Right" Content="Подключить…" Click="OnConnect" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <Button DockPanel.Dock="Right" Content="Как подключить" Click="OnCloudHelp" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            <StackPanel VerticalAlignment="Center"><TextBlock Text="Google Диск" FontWeight="SemiBold"/>
+              <TextBlock Text="Одни и те же сессии на всех ваших ПК. Данные на Диске зашифрованы." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,2,0,0"/></StackPanel>
+          </DockPanel>
+          <StackPanel x:Name="CloudOn" Visibility="Collapsed">
+            <DockPanel>
+              <Button x:Name="CloudSyncBtn" DockPanel.Dock="Right" Content="Синхронизировать" Click="OnCloud" VerticalAlignment="Center" Margin="8,0,0,0"/>
+              <Button DockPanel.Dock="Right" Content="Показать ключ" Click="OnShowKey" VerticalAlignment="Center" Margin="8,0,0,0"/>
+              <Button x:Name="CloudForget" DockPanel.Dock="Right" Content="Отключить" Click="OnForget" VerticalAlignment="Center" Margin="8,0,0,0"/>
+              <Button x:Name="CloudAgain" DockPanel.Dock="Right" Content="Войти снова" Click="OnConnect" VerticalAlignment="Center" Margin="16,0,0,0"/>
+              <StackPanel VerticalAlignment="Center"><TextBlock TextTrimming="CharacterEllipsis"><Run Text="Google Диск" FontWeight="SemiBold"/><Run Text="  "/><Run x:Name="CloudMail" Foreground="{DynamicResource Muted}"/></TextBlock>
+                <TextBlock x:Name="CloudStatus" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,2,0,0"/></StackPanel>
+            </DockPanel>
+            <WrapPanel Margin="0,10,0,0">
+              <StackPanel Orientation="Horizontal" Margin="0,0,28,0" Height="34">
+                <CheckBox x:Name="CloudTimer" Content="По расписанию" Padding="8,0,0,0" Checked="OnCloudOption" Unchecked="OnCloudOption"/>
+                <ComboBox x:Name="CloudEvery" Width="165" Margin="12,0,0,0" SelectionChanged="OnCloudOption" AutomationProperties.Name="Как часто">
+                  <ComboBoxItem Content="каждые 5 минут"/><ComboBoxItem Content="каждые 15 минут"/><ComboBoxItem Content="каждые 30 минут"/><ComboBoxItem Content="каждый час"/><ComboBoxItem Content="каждые 3 часа"/><ComboBoxItem Content="каждый день в"/></ComboBox>
+                <TextBox x:Name="CloudAt" Width="64" Margin="8,0,0,0" MaxLength="5" LostFocus="OnCloudAt" AutomationProperties.Name="Время"/>
+              </StackPanel>
+              <CheckBox x:Name="CloudReply" Content="После каждого ответа" Padding="8,0,0,0" Margin="0,0,28,0" Height="34" Checked="OnCloudOption" Unchecked="OnCloudOption"/>
+              <CheckBox x:Name="CloudExtras" Content="Скиллы, память и инструкции" Padding="8,0,0,0" Margin="0,0,28,0" Height="34" Checked="OnCloudOption" Unchecked="OnCloudOption"/>
+              <CheckBox x:Name="CloudStart" Content="Запускать вместе с Windows" Padding="8,0,0,0" Height="34" Checked="OnAutostart" Unchecked="OnAutostart"/>
+            </WrapPanel>
+            <TextBlock x:Name="CloudHint" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,6,0,0" Text="Отправка идёт сама. Чтобы принять новое с других ПК, перезапустите Claude."/>
+          </StackPanel>
+        </Grid>
+      </Border>
 
       <Border x:Name="WherePanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Glass}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
         <Grid>

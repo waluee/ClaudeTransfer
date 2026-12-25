@@ -24,7 +24,7 @@ namespace ClaudeTransfer.Core
         public HashSet<string> Files = new HashSet<string>(), FilesOff = new HashSet<string>();
 
         // То, что восстанавливается само или опасно сливать по файлам
-        static readonly HashSet<string> SkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".git", ".svn", ".hg", "node_modules", "bower_components", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".tox", ".vs", ".gradle", ".next", ".nuxt", ".cache" };
+        public static readonly HashSet<string> SkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".git", ".svn", ".hg", "node_modules", "bower_components", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".tox", ".vs", ".gradle", ".next", ".nuxt", ".cache" };
         static readonly HashSet<string> SkipNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Thumbs.db", "desktop.ini", ".DS_Store", ".git" };
 
         class Pack { public string Rev; public List<string> Past = new List<string>(); public Dictionary<string, FileMark> Files = new Dictionary<string, FileMark>(); }

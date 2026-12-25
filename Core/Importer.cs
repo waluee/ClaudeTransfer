@@ -164,9 +164,21 @@ namespace ClaudeTransfer.Core
                     done = before + i.Bytes;
                 }
                 RefreshCodexList();
+                foreach (var s in servers) if (McpServer.Problem(s.Value) is string why) rep.NotReady.Add(s.Key + ": " + why);
             }
             finally { backup?.Dispose(); backupStream?.Dispose(); }
             return rep;
+        }
+
+        // Коннекторы, записанные в настройки или уже бывшие там: после переноса проверяем, на месте ли их серверы
+        readonly Dictionary<string, JObject> servers = new Dictionary<string, JObject>();
+
+        /// <summary>До импорта: сервера коннектора нет ни в файле, ни на этом ПК. null — всё в порядке.</summary>
+        public string Absent(Item i)
+        {
+            if (i.Kind != Kinds.Mcp || !(i.Payload?["config"] is JObject cfg)) return null;
+            var come = m.Items.Where(x => x.Kind == Kinds.Folder && x.Cwd != null).Select(x => PathMapper.Norm(map.Map(x.Id.StartsWith("mcp:") ? x.Id.Substring(4) : x.Cwd))).ToList();
+            return McpServer.Problem((JObject)Js.MapStrings(cfg, map.MapEmbedded), p => come.Any(c => (p + "\\").StartsWith(c + "\\", StringComparison.OrdinalIgnoreCase)));
         }
 
         static bool IsExpected(Exception e) => Fs.IsIo(e) || e is InvalidDataException || e is InvalidOperationException || e is JsonException || e is ArgumentException || e is NotSupportedException;
@@ -414,19 +426,25 @@ namespace ClaudeTransfer.Core
                 });
         }
 
-        bool SetClaudeMcp(string name, JToken c, string scope, string cwd) =>
-            Edit(scope == "desktop" ? Path.Combine(env.DataRoot, "claude_desktop_config.json") : env.ClaudeJson, j =>
+        bool SetClaudeMcp(string name, JToken c, string scope, string cwd)
+        {
+            JToken now = c;
+            var done = Edit(scope == "desktop" ? Path.Combine(env.DataRoot, "claude_desktop_config.json") : env.ClaudeJson, j =>
                 {
                     var at = scope == "project" ? Obj(Obj(j, "projects"), ProjectKey(j, map.Map(cwd))) : j;
                     var set = Obj(at, "mcpServers");
                     if (set[name] != null && (mode != Conflict.Overwrite || JToken.DeepEquals(set[name], c)))
                     {
                         if (!JToken.DeepEquals(set[name], c)) rep.Warnings.Add("Коннектор «" + name + "» уже настроен на этом ПК — оставлен как есть");
+                        now = set[name];
                         return false;
                     }
                     set[name] = c;
                     return true;
                 });
+            if (now is JObject o) servers[name + (scope == "desktop" ? " (приложение Claude)" : scope == "project" ? " (проект " + Path.GetFileName(PathMapper.Norm(map.Map(cwd))) + ")" : "")] = o;
+            return done;
+        }
 
         /// <summary>Разделы панели объединяем по id: простое слияние массивов дало бы дубли.</summary>
         static bool MergeSidebar(JObject target, JObject src)

@@ -41,6 +41,7 @@ namespace ClaudeTransfer.Core
             foreach (var d in Fs.SubDirs(env.CodexDir).Select(Path.GetFileName).Where(n => n.StartsWith("memories", StringComparison.OrdinalIgnoreCase))) Folder(Kinds.Memory, d, "Память Codex");
             foreach (var d in Fs.SubDirs(Path.Combine(env.CodexDir, "automations")).Select(Path.GetFileName)) Folder(Kinds.Schedule, @"automations\" + d, d);
             foreach (var i in items) { i.App = Apps.Gpt; Scanner.Measure(i); }
+            items.AddRange(McpServer.Folders(env, items.Where(i => i.Kind == Kinds.Mcp).ToList()));
             foreach (var c in items.Where(i => i.Kind == Kinds.Codex && i.Cwd != null && i.Cwd.Length > 3 && i.Cwd[1] == ':').Select(i => PathMapper.Norm(i.Cwd)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
                 if (Fs.DirExists(c) && !c.Equals(PathMapper.Norm(env.Home), StringComparison.OrdinalIgnoreCase)) items.Add(Scanner.MakeFolder(c, false));
             return items.OrderBy(i => Array.IndexOf(Kinds.Order, i.Kind)).ThenByDescending(i => i.Time).ToList();
@@ -146,6 +147,7 @@ namespace ClaudeTransfer.Core
                         var i = Add(Kinds.Mcp, "codex:" + s.Name, s.Name, "Codex");
                         i.Sensitive = new[] { "env", "http_headers", "bearer_token" }.Any(k => cfg[k] != null && cfg[k].ToString().Length > 2);
                         if (i.Sensitive) i.Detail += " · внутри есть ключи доступа";
+                        if (Connectors.PortOf(cfg.Str("url")) > 0) { i.Optional = true; i.Detail += " · открыт с другого ПК, работает только здесь"; }
                         i.Payload = new JObject { ["scope"] = "codex", ["name"] = s.Name, ["config"] = cfg.DeepClone() };
                     }
             var rest = string.Concat(t.Blocks.Where(b => b.Header == null || b.Header[0] != "mcp_servers").Select(b => b.Text));

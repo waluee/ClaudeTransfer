@@ -48,6 +48,8 @@ namespace ClaudeTransfer.Core
             Memory(); Skills(); Commands(); Plugins(); Mcp(); Extensions(); Settings(); Schedules();
             status("Подсчёт размеров…");
             foreach (var i in items) { i.App = Apps.Claude; Measure(i); }
+            status("Серверы коннекторов…");
+            items.AddRange(McpServer.Folders(env, items.Where(i => i.Kind == Kinds.Mcp).ToList()));
             ProjectFolders();
             return items.OrderBy(i => Array.IndexOf(Kinds.Order, i.Kind)).ThenByDescending(i => i.Time).ToList();
         }
@@ -68,7 +70,7 @@ namespace ClaudeTransfer.Core
             foreach (var s in i.Sources)
             {
                 if (!s.IsDir) { if (Fs.FileExists(s.Path)) yield return new KeyValuePair<Source, string>(s, ""); }
-                else foreach (var r in Fs.Walk(s.Path)) yield return new KeyValuePair<Source, string>(s, r);
+                else foreach (var r in Fs.Walk(s.Path, s.Lean ? McpServer.Skip : (Func<string, bool>)null)) yield return new KeyValuePair<Source, string>(s, r);
             }
         }
 
@@ -342,6 +344,7 @@ namespace ClaudeTransfer.Core
                     var i = Add(Kinds.Mcp, scope + ":" + cwd + ":" + p.Name, p.Name, where);
                     i.Sensitive = cfg["env"] is JObject e && e.HasValues || cfg["headers"] is JObject h && h.HasValues;
                     if (i.Sensitive) i.Detail += " · внутри есть ключи доступа";
+                    if (Connectors.PortOf(cfg.Str("url")) > 0) { i.Optional = true; i.Detail += " · открыт с другого ПК, работает только здесь"; }
                     i.Cwd = cwd;
                     i.Payload = new JObject { ["scope"] = scope, ["name"] = p.Name, ["cwd"] = cwd, ["config"] = cfg.DeepClone() };
                 }

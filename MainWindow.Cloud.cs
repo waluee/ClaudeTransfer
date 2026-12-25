@@ -41,7 +41,7 @@ namespace ClaudeTransfer
             agent.Apply(true);
         }
         static string Has(string p) => Fs.DirExists(p) ? p : null;
-        public bool InBackground => agent.Config.Auto && tray != null;
+        public bool InBackground => (agent.Config.Auto || Linked) && tray != null;
 
         // ---------- состояние ----------
 
@@ -56,14 +56,14 @@ namespace ClaudeTransfer
             CloudTimer.IsChecked = c.OnSchedule; CloudReply.IsChecked = c.OnReply; CloudExtras.IsChecked = c.Extras;
             CloudEvery.SelectedIndex = Math.Max(0, Array.IndexOf(Steps, c.Every)); if (!CloudAt.IsKeyboardFocused) CloudAt.Text = c.At;
             CloudAt.Visibility = c.Every == 0 ? Visibility.Visible : Visibility.Collapsed; CloudEvery.IsEnabled = CloudAt.IsEnabled = c.OnSchedule;
-            CloudStart.IsChecked = Autostart(); CloudStart.IsEnabled = c.Auto; CloudHint.Visibility = c.Auto ? Visibility.Visible : Visibility.Collapsed; CloudAgain.Visibility = agent.Lost ? Visibility.Visible : Visibility.Collapsed;
+            CloudStart.IsChecked = Autostart(); CloudStart.IsEnabled = c.Auto || Linked; CloudHint.Visibility = c.Auto ? Visibility.Visible : Visibility.Collapsed; CloudAgain.Visibility = agent.Lost ? Visibility.Visible : Visibility.Collapsed;
             CloudSyncBtn.IsEnabled = CloudForget.IsEnabled = !agent.Active;
             CloudBtn.ToolTip = c.Connected ? "Синхронизировать с Google Диском\n" + CloudStatus.Text : "Подключить Google Диск";
             CloudIcon.Opacity = c.Connected ? 1 : 0.5;
             loading = false;
             MarkFiles();
             Spin(agent.Active);
-            Tray(c.Auto);
+            Tray(c.Auto || Linked);
         }
 
         bool spinning;
@@ -84,13 +84,14 @@ namespace ClaudeTransfer
                 using (var s = Application.GetResourceStream(new Uri("app.ico", UriKind.Relative)).Stream) icon = new System.Drawing.Icon(s, System.Windows.Forms.SystemInformation.SmallIconSize);
                 var menu = new System.Windows.Forms.ContextMenuStrip();
                 menu.Items.Add("Открыть", null, (_, e) => Open());
-                menu.Items.Add("Синхронизировать", null, async (_, e) => { if (!agent.Active && !busy) await Quiet(); });
+                sync = menu.Items.Add("Синхронизировать", null, async (_, e) => { if (!agent.Active && !busy) await Quiet(); });
                 menu.Items.Add("Выход", null, (_, e) => { quit = true; Close(); });
                 tray = new System.Windows.Forms.NotifyIcon { Icon = icon, Visible = true, ContextMenuStrip = menu };
                 tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) Open(); };
             }
-            var t = "AI Transfer\n" + CloudStatus.Text; tray.Text = t.Length > 63 ? t.Substring(0, 62) + "…" : t; // предел Windows
+            sync.Visible = agent.Config.Connected; var t = "AI Transfer\n" + (agent.Config.Connected ? CloudStatus.Text : "Открыто серверов MCP: " + set.Links.Count); tray.Text = t.Length > 63 ? t.Substring(0, 62) + "…" : t; // предел Windows
         }
+        System.Windows.Forms.ToolStripItem sync;
         void Balloon(string text) => tray?.ShowBalloonTip(6000, "AI Transfer", text, System.Windows.Forms.ToolTipIcon.Info);
 
         public void Open()
@@ -105,7 +106,7 @@ namespace ClaudeTransfer
         {
             if (quit || !InBackground) return false;
             Hide();
-            if (!told) { told = true; Balloon("Синхронизация продолжится в фоне. Выйти можно через этот значок."); }
+            if (!told) { told = true; Balloon((agent.Config.Auto ? "Синхронизация продолжится в фоне." : "Серверы MCP остаются доступны.") + " Выйти можно через этот значок."); }
             return true;
         }
         void EndCloud() { agent.Dispose(); tray?.Dispose(); tray = null; }
@@ -330,7 +331,7 @@ namespace ClaudeTransfer
         {
             if (busy || agent.Active) return;
             if (MessageBox.Show(this, "Отключить Google Диск на этом ПК?\n\nДанные на Диске и сессии здесь останутся. Чтобы подключиться снова, понадобится ключ.", Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            SetAutostart(false);
+            if (!Linked) SetAutostart(false);
             agent.Config.Forget(); agent.Waiting.Clear(); agent.Apply(false);
         }
 
@@ -344,7 +345,7 @@ namespace ClaudeTransfer
             c.Every = Steps[Math.Max(0, CloudEvery.SelectedIndex)];
             if (CloudConfig.TryTime(CloudAt.Text, out var t)) c.At = t.ToString(@"hh\:mm");
             c.Save();
-            if (was != c.Auto) { Fade(); SetAutostart(c.Auto); } // без автоматики запускаться вместе с Windows незачем
+            if (was != c.Auto) { Fade(); if (!Linked) SetAutostart(c.Auto); } // без автоматики запускаться вместе с Windows незачем
             agent.Apply(!was && c.Auto);
             if (!was && c.Auto) Result("Автоматическая синхронизация включена", "Новое с этого ПК отправляется само.\n\nЧтобы принять новое с других ПК, перезапустите Claude: закройте его полностью, подождите, пока AI Transfer сообщит о получении, и откройте снова." +
                 "\n\nAI Transfer теперь запускается вместе с Windows и работает в фоне. Автозапуск можно отключить в настройках.");

@@ -1,5 +1,5 @@
 <Window x:Class="ClaudeTransfer.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AI Transfer" Width="1040" Height="720" MinWidth="820" MinHeight="560" WindowStartupLocation="CenterScreen" Icon="app.ico"
+        Title="AI Transfer" Width="1040" Height="720" MinWidth="900" MinHeight="560" WindowStartupLocation="CenterScreen" Icon="app.ico"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
   <Window.Resources>
     <ResourceDictionary>
@@ -8,7 +8,7 @@
     <SolidColorBrush x:Key="Muted" Color="#6B675F"/><SolidColorBrush x:Key="Line" Color="#DEDBD2"/><SolidColorBrush x:Key="Hover" Color="#14A8482A"/>
     <SolidColorBrush x:Key="Accent" Color="#A8482A"/><SolidColorBrush x:Key="AccentDark" Color="#8C3A20"/><SolidColorBrush x:Key="Warn" Color="#FBF0D9"/>
 
-    <SolidColorBrush x:Key="FocusLine" Color="Transparent"/>
+    <SolidColorBrush x:Key="FocusLine" Color="Transparent"/><SolidColorBrush x:Key="OnInk" Color="#FFFFFF"/><SolidColorBrush x:Key="AccentInk" Color="#A8482A"/><SolidColorBrush x:Key="ErrInk" Color="#A93A2B"/><SolidColorBrush x:Key="Hint" Color="#7A766D"/><SolidColorBrush x:Key="ThumbInk" Color="#C9C3B6"/><SolidColorBrush x:Key="Box" Color="#A39D90"/>
     <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Margin="-3" RadiusX="8" RadiusY="8" Stroke="{DynamicResource FocusLine}" StrokeThickness="2"/></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="Button">
       <Setter Property="Background" Value="{DynamicResource Card}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
@@ -28,13 +28,15 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Tab" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Grid Background="Transparent">
         <Border x:Name="h" Background="{DynamicResource Hover}" CornerRadius="9" Opacity="0"/><Border x:Name="s" Background="{DynamicResource Ink}" CornerRadius="9" Opacity="0"/><ContentPresenter Margin="20,8" VerticalAlignment="Center"/></Grid>
-        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="h" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="h" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.1"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger><Trigger Property="IsChecked" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="s" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="s" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.ExitActions><Setter Property="Foreground" Value="White"/></Trigger></ControlTemplate.Triggers>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="h" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="h" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.1"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger><Trigger Property="IsChecked" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="s" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="s" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.ExitActions><Setter Property="Foreground" Value="{DynamicResource OnInk}"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Mode" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Grid Background="Transparent">
         <Border x:Name="h" Background="{DynamicResource Hover}" CornerRadius="9" Opacity="0"/><Border x:Name="s" Background="{DynamicResource Accent}" CornerRadius="9" Opacity="0"/><StackPanel Orientation="Horizontal" Margin="14,8"><Path Data="{TemplateBinding Tag}" Fill="{TemplateBinding Foreground}" Stretch="Uniform" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center"/><ContentPresenter VerticalAlignment="Center"/></StackPanel></Grid>
@@ -42,10 +44,11 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
         <StackPanel Orientation="Horizontal" Background="Transparent">
-          <Border x:Name="b" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="#A39D90" Background="{DynamicResource Card}">
+          <Border x:Name="b" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="{DynamicResource Box}" Background="{DynamicResource Card}">
             <Grid><Path x:Name="tick" Data="M3.5,7.8 L6.6,10.8 L11.8,4.6" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
               <Border x:Name="dash" Width="8" Height="2" Background="White" Visibility="Collapsed"/></Grid></Border>
           <ContentPresenter VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
@@ -56,15 +59,24 @@
           <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="b" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="dash" Property="Visibility" Value="Visible"/></Trigger>
         </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style TargetType="TextBox">
+    <Style TargetType="TextBox"><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
       <Setter Property="Padding" Value="8,7"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Background" Value="{DynamicResource Card}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
+        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6"><Grid><TextBlock x:Name="hint" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource Hint}" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed"/><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/></Grid></Border>
+        <ControlTemplate.Triggers><Trigger Property="Text" Value=""><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style TargetType="ComboBoxItem"><Setter Property="Padding" Value="10,7"/></Style>
+    <Style TargetType="PasswordBox"><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Card}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox"><Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6"><ScrollViewer x:Name="PART_ContentHost" Margin="6,8" VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="ComboBoxItem"><Setter Property="Padding" Value="10,7"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem"><Border x:Name="b" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="ToolTip"><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,6"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="ListBox"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
+    <Style x:Key="Note" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="12"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Padding" Value="10,7"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox"><Grid>
         <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
@@ -76,7 +88,7 @@
           <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Margin="0,3,0,0" Padding="3" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="300"><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer></Border></Popup>
       </Grid></ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style x:Key="Thumb" TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Background="#C9C3B6" Margin="2,0"/></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="Thumb" TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Background="{DynamicResource ThumbInk}" Margin="2,0"/></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="ScrollBar"><Setter Property="Background" Value="Transparent"/><Style.Triggers><Trigger Property="Orientation" Value="Vertical"><Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
         <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
@@ -127,11 +139,11 @@
                   <CheckBox IsChecked="{Binding IsChecked}" Margin="0,0,12,0" AutomationProperties.Name="{Binding Title}"/>
                   <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/></StackPanel>
-                  <Button Grid.Column="3" Click="OnSessionCloud" Width="32" Height="32" Margin="4,0,0,0" ToolTip="{Binding CloudTip}" AutomationProperties.Name="{Binding CloudTip}" Background="Transparent" BorderBrush="Transparent" Foreground="#A39D90" Style="{StaticResource IconBtn}" Visibility="{Binding CanCloud, Converter={StaticResource Vis}}">
+                  <Button Grid.Column="3" Click="OnSessionCloud" Width="32" Height="32" Margin="4,0,0,0" ToolTip="{Binding CloudTip}" AutomationProperties.Name="{Binding CloudTip}" Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Box}" Style="{StaticResource IconBtn}" Visibility="{Binding CanCloud, Converter={StaticResource Vis}}">
                     <Grid><TextBlock Text="&#xE753;"/><Line X1="1" Y1="15" X2="15" Y2="1" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding CloudOff, Converter={StaticResource Vis}}"/></Grid></Button>
                   <Button Grid.Column="2" Click="OnFiles" Width="32" Height="32" Margin="12,0,0,0" ToolTip="{Binding FilesTip}" AutomationProperties.Name="{Binding FilesTip}" Visibility="{Binding CanFiles, Converter={StaticResource Vis}}">
-                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource IconBtn}"><Setter Property="Content" Value="&#xF12B;"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#A39D90"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding FilesOn}" Value="True"><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource IconBtn}"><Setter Property="Content" Value="&#xF12B;"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Box}"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding FilesOn}" Value="True"><Setter Property="Background" Value="{DynamicResource Card}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource AccentInk}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
                   <TextBlock Grid.Column="4" Text="{Binding Date}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"/>
                   <TextBlock Grid.Column="5" Text="{Binding Size}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextAlignment="Right"/>
                 </Grid></DataTemplate></ListBox.ItemTemplate>
@@ -163,6 +175,7 @@
             <RadioButton x:Name="TabExport" GroupName="tab" Style="{StaticResource Tab}" Content="Экспорт" IsChecked="True" Checked="OnTab"/>
             <RadioButton x:Name="TabImport" GroupName="tab" Style="{StaticResource Tab}" Content="Импорт" Checked="OnTab"/>
             <RadioButton x:Name="TabSync" GroupName="tab" Style="{StaticResource Tab}" Content="Синхронизация" Checked="OnTab"/>
+            <RadioButton x:Name="TabMcp" GroupName="tab" Style="{StaticResource Tab}" Content="MCP" Checked="OnTab" ToolTip="MCP-серверы других ПК"/>
           </StackPanel>
         </Border>
         <Button x:Name="WhereBtn" DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE713;" Click="OnWhere" ToolTip="Настройки" AutomationProperties.Name="Настройки"/>
@@ -197,7 +210,6 @@
               </StackPanel>
               <CheckBox x:Name="CloudReply" Content="После каждого ответа" Padding="8,0,0,0" Margin="0,0,28,0" Height="34" Checked="OnCloudOption" Unchecked="OnCloudOption"/>
               <CheckBox x:Name="CloudExtras" Content="Скиллы, память и инструкции" Padding="8,0,0,0" Margin="0,0,28,0" Height="34" Checked="OnCloudOption" Unchecked="OnCloudOption"/>
-              <CheckBox x:Name="CloudStart" Content="Запускать вместе с Windows" Padding="8,0,0,0" Height="34" Checked="OnAutostart" Unchecked="OnAutostart"/>
             </WrapPanel>
             <TextBlock x:Name="CloudHint" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,6,0,0" Text="Отправка идёт сама. Чтобы принять новое с других ПК, перезапустите Claude."/>
           </StackPanel>
@@ -207,7 +219,7 @@
       <Border x:Name="WherePanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Glass}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
           <TextBlock x:Name="WhereText" Grid.ColumnSpan="3" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
           <TextBlock Grid.Row="1" Text="Приложение Claude" VerticalAlignment="Center" Margin="0,0,14,0"/>
           <ComboBox x:Name="DataBox" Grid.Row="1" Grid.Column="1" SelectionChanged="OnRoot" AutomationProperties.Name="Папка приложения Claude"/>
@@ -218,6 +230,11 @@
           <TextBlock Grid.Row="3" Text="ChatGPT и Codex" VerticalAlignment="Center" Margin="0,8,14,0"/>
           <ComboBox x:Name="CodexBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" SelectionChanged="OnRoot" AutomationProperties.Name="Папка Codex"/>
           <Button Grid.Row="3" Grid.Column="2" Content="Выбрать…" Margin="8,8,0,0" Click="OnPickCodex"/>
+          <TextBlock Grid.Row="4" Text="Тема" VerticalAlignment="Center" Margin="0,8,14,0"/>
+          <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
+            <ComboBox x:Name="ThemeBox" Width="180" SelectionChanged="OnTheme" AutomationProperties.Name="Тема"><ComboBoxItem Content="Как в Windows"/><ComboBoxItem Content="Светлая"/><ComboBoxItem Content="Тёмная"/></ComboBox>
+            <CheckBox x:Name="CloudStart" Content="Запускать вместе с Windows" Padding="8,0,0,0" Margin="28,0,0,0" ToolTip="Доступно, когда программа работает в фоне: включена синхронизация по расписанию или открыт сервер MCP" ToolTipService.ShowOnDisabled="True" Checked="OnAutostart" Unchecked="OnAutostart"/>
+          </StackPanel>
         </Grid>
       </Border>
 
@@ -295,8 +312,67 @@
           </Border>
         </Grid>
       </DockPanel>
+
+      <!-- MCP-серверы других ПК -->
+      <DockPanel x:Name="McpPage" Visibility="Collapsed">
+        <DockPanel x:Name="McpHead" DockPanel.Dock="Bottom" Margin="0,16,0,0" Visibility="Collapsed">
+          <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Удалённые ПК" Click="OnFar"/>
+          <CheckBox x:Name="ToCodexBox" DockPanel.Dock="Right" Content="ChatGPT" Padding="8,0,0,0" Margin="0,0,24,0" Checked="OnTo" Unchecked="OnTo"/>
+          <CheckBox x:Name="ToClaudeBox" DockPanel.Dock="Right" Content="Claude Code" Padding="8,0,0,0" Margin="16,0,20,0" Checked="OnTo" Unchecked="OnTo"/>
+          <StackPanel VerticalAlignment="Center"><TextBlock Text="Куда добавлять серверы" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" Text="Изменения видны в новых сессиях. AI Transfer должен работать, можно в фоне."/></StackPanel>
+        </DockPanel>
+        <Border Background="{DynamicResource Glass}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="6"><Grid>
+          <ListBox x:Name="Servers" ItemContainerStyle="{StaticResource Row}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
+            <ListBox.ItemTemplate><DataTemplate><Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Ellipse Width="10" Height="10" Fill="{Binding Dot}" Margin="0,0,14,0" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding Here}" ToolTip="{Binding Here}" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding There}" ToolTip="{Binding There}" Foreground="{DynamicResource AccentInk}" FontSize="12" TextTrimming="CharacterEllipsis" Visibility="{Binding HasThere, Converter={StaticResource Vis}}"/></StackPanel>
+              <Button Grid.Column="2" Content="Команда" Click="OnCopyCommand" Margin="12,0,0,0" MinWidth="112" VerticalAlignment="Center" ToolTip="Скопировать команду подключения к Claude Code" Visibility="{Binding HasThere, Converter={StaticResource Vis}}"/>
+              <Button Grid.Column="3" Content="{Binding Action}" IsEnabled="{Binding CanAct}" Click="OnAllow" Margin="8,0,0,0" MinWidth="104" VerticalAlignment="Center"/>
+            </Grid></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="NoServers" TextWrapping="Wrap" MaxWidth="420" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+          <StackPanel x:Name="McpEmpty" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="480">
+            <TextBlock FontSize="20" FontWeight="SemiBold" TextAlignment="Center" Text="MCP-серверы другого ПК"/>
+            <TextBlock Margin="0,10,0,20" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}" Text="Altium, NX или другая программа работает на одном компьютере, а Claude на этом. Белый IP не нужен: ПК встретятся через ваш VPN или облако. На другой ПК поставьте «MCP-хост»."/>
+            <Button x:Name="FirstBtn" Style="{StaticResource Primary}" HorizontalAlignment="Center" Content="Подключить ПК…" Click="OnFar"/>
+          </StackPanel>
+        </Grid></Border>
+      </DockPanel>
       </Grid>
     </DockPanel>
+
+    <!-- Удалённые ПК и способы связи -->
+    <Grid x:Name="Cards" KeyboardNavigation.TabNavigation="Cycle" Visibility="Collapsed" Background="{DynamicResource Veil}">
+      <Border x:Name="FarCard" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Width="580" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel>
+          <DockPanel Margin="0,0,0,6"><Button DockPanel.Dock="Right" Content="Способы связи" Click="OnWays"/><TextBlock Text="Удалённые ПК" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
+          <TextBlock x:Name="FarNote" Style="{StaticResource Note}" Margin="0,0,0,10"/>
+          <ListBox x:Name="FarList" ItemContainerStyle="{StaticResource Row}" BorderThickness="0" Background="Transparent" MaxHeight="220" Margin="-12,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"><ListBox.ItemTemplate><DataTemplate><DockPanel>
+            <Ellipse Width="10" Height="10" Fill="{Binding Dot}" Margin="0,0,14,0" VerticalAlignment="Center"/><Button DockPanel.Dock="Right" Content="Убрать" Click="OnFarDel" Margin="12,0,0,0" VerticalAlignment="Center"/><StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Note}" Style="{StaticResource Note}"/></StackPanel></DockPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
+          <Border Height="1" Background="{DynamicResource Line}" Margin="0,10,0,16"/>
+          <TextBlock Text="Код из программы «MCP-хост»" Margin="0,0,0,6"/>
+          <DockPanel><Button x:Name="FarGo" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Подключить" Click="OnFarGo" Margin="10,0,0,0"/><TextBox x:Name="FarCode" Tag="mcph1…" MaxLines="1" AutomationProperties.Name="Код подключения"/></DockPanel>
+          <StackPanel x:Name="FarWait" Visibility="Collapsed" Margin="0,16,0,0"><TextBlock x:Name="FarDigits" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Style="{StaticResource Note}" TextAlignment="Center" Text="На другом ПК должны появиться те же цифры. Подтвердите подключение там."/></StackPanel>
+          <TextBlock x:Name="FarErr" Foreground="{DynamicResource ErrInk}" TextWrapping="Wrap" FontSize="13" Margin="0,10,0,0"/>
+          <Button x:Name="CardClose" Content="Закрыть" Click="OnCloseCards" HorizontalAlignment="Right" Margin="0,12,0,0"/>
+        </StackPanel>
+      </Border>
+      <Border x:Name="WayCard" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Width="580" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel>
+          <TextBlock Text="Способы связи" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,6"/><TextBlock Style="{StaticResource Note}" Margin="0,0,0,18" Text="Хватит одного. Если настроены оба, программа начнёт с VPN, а при сбое перейдёт на облако."/>
+          <DockPanel Margin="0,0,0,6"><TextBlock x:Name="WVpnState" DockPanel.Dock="Right" Style="{StaticResource Note}" VerticalAlignment="Center"/><TextBlock Text="Свой VPN: ссылка клиента mcp-main"/></DockPanel>
+          <DockPanel><Button x:Name="WVpnNo" DockPanel.Dock="Right" Content="Убрать" Click="OnWayNo" Margin="8,0,0,0"/><Button DockPanel.Dock="Right" Content="Инструкция" Click="OnGuide" Margin="8,0,0,0"/><PasswordBox x:Name="WVpn" AutomationProperties.Name="Ссылка VLESS"/></DockPanel>
+          <TextBlock Style="{StaticResource Note}" Margin="0,6,0,18" Text="Отдельный клиент на вашем сервере 3x-ui. Обычный VPN этого ПК не меняется."/>
+          <DockPanel Margin="0,0,0,6"><TextBlock x:Name="WCloudState" DockPanel.Dock="Right" Style="{StaticResource Note}" VerticalAlignment="Center"/><TextBlock Text="Облако: ключ сервера"/></DockPanel>
+          <DockPanel><Button x:Name="WCloudNo" DockPanel.Dock="Right" Content="Убрать" Click="OnWayNo" Margin="8,0,0,0"/><PasswordBox x:Name="WCloud" AutomationProperties.Name="Ключ сервера"/></DockPanel>
+          <TextBlock x:Name="WErr" Foreground="{DynamicResource ErrInk}" TextWrapping="Wrap" FontSize="13" Margin="0,10,0,0"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0"><Button Content="Назад" Click="OnFar" Margin="0,0,8,0" VerticalAlignment="Center"/><Button x:Name="WYes" Style="{StaticResource Primary}" Content="Сохранить" Click="OnWayYes"/></StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
 
     <!-- Ход работы и итог -->
     <Grid x:Name="Overlay" Visibility="Collapsed" Background="{DynamicResource Veil}">
@@ -307,11 +383,11 @@
           <ProgressBar x:Name="OvBar" DockPanel.Dock="Top" Height="6" Maximum="1" Margin="0,16,0,0" Foreground="{DynamicResource Accent}" Background="{DynamicResource Hover}" BorderThickness="0"/>
           <StackPanel x:Name="KeyPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,16,0,0">
             <TextBox x:Name="KeyBox" FontFamily="Consolas" FontSize="17" AutomationProperties.Name="Ключ"/>
-            <TextBlock x:Name="KeyNote" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,8,0,0"/>
+            <TextBlock x:Name="KeyNote" TextWrapping="Wrap" Foreground="{DynamicResource AccentInk}" Margin="0,8,0,0"/>
           </StackPanel>
           <StackPanel x:Name="OpenPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,16,0,0">
             <CheckBox x:Name="OpenCheck" Content="Смотреть файлы на Диске, без шифрования" Padding="8,0,0,0" Height="34"/>
-            <TextBlock x:Name="OpenNote" TextWrapping="Wrap" FontSize="13" Foreground="#6B665C" LineHeight="19" Margin="26,2,0,0"/>
+            <TextBlock x:Name="OpenNote" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" LineHeight="19" Margin="26,2,0,0"/>
           </StackPanel>
           <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><TextBlock x:Name="OvText" TextWrapping="Wrap" LineHeight="21"/></ScrollViewer>
         </DockPanel>

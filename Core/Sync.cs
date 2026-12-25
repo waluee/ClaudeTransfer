@@ -50,6 +50,7 @@ namespace ClaudeTransfer.Core
                     plan.Items.Add(copy);
                     continue;
                 }
+                if (i.Kind == Kinds.Mcp && Connectors.PortOf(i.Payload["config"].Str("url")) > 0) continue; // этими записями управляет вкладка «MCP»
                 if (i.Kind == Kinds.Mcp)
                 {
                     var cfg = (JObject)i.Payload["config"];

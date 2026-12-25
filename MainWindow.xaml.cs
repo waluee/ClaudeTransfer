@@ -39,15 +39,14 @@ namespace ClaudeTransfer
             PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Tab) Resources["FocusLine"] = Resources["Accent"]; };
             PreviewMouseDown += (_, e) => Resources["FocusLine"] = Brushes.Transparent;
             fader = new Fader(this); wait.Tick += (_, e) => Reveal();
-            foreach (var k in ThemeKeys) Resources[k] = new SolidColorBrush(((SolidColorBrush)Resources[k]).Color); // незамороженную кисть можно перекрасить, не обходя всё окно
             ExportPicker.Content = exp; ImportPicker.Content = imp; SyncPicker.Content = syn; FolderList.ItemsSource = folders;
             OnEncrypt(null, null);
             exp.Changed += () => { ExportSum.Text = exp.Summary; ExportBtn.IsEnabled = exp.Selected.Count > 0; };
             imp.Changed += OnImportSelection;
             syn.Changed += () => { SyncSum.Text = syn.Summary; SyncBtn.IsEnabled = syn.Selected.Count > 0; };
             Closing += (_, e) => { if (busy) { e.Cancel = true; cts?.Cancel(); } else if (HideInstead()) e.Cancel = true; else if (!MayLoseKey()) { e.Cancel = true; quit = false; } };
-            Closed += (_, e) => { archive?.Dispose(); EndCloud(); };
-            InitCloud(alone); ShowCloud();
+            Closed += (_, e) => { archive?.Dispose(); EndRemote(); EndCloud(); };
+            InitCloud(alone); set = AppSettings.Load(agent.Config.Dir); Look.Mode = set.Theme; Look.Follow(this, Fade, Colors); InitRemote(alone); ShowCloud();
             Loaded += async (_, e) =>
             {
                 await Rescan();
@@ -87,7 +86,7 @@ namespace ClaudeTransfer
                 env.DataRoot == null || !env.HasCodex ? "Показаны папки, найденные автоматически. Если данные лежат в необычном месте, укажите папку." : "Папки найдены автоматически. Если нужны другие, укажите их здесь.";
             if (several) Expand(WherePanel, true);
             AllNote.Text = "Claude: " + Count(claude) + ", ChatGPT: " + Count(gpt) + ". На другом ПК программа сама разложит их по местам. Файл содержит вашу переписку.";
-            ApplyMode();
+            ApplyMode(); RenderMcp();
             if (archive != null) LoadFolders();
             if (TabSync.IsChecked == true) await BuildPlan();
         }
@@ -101,28 +100,40 @@ namespace ClaudeTransfer
             //                        Bg         Veil         Ink        Muted      Line       Hover        Accent     AccentDark Warn
             [Apps.Claude] = new[] { "#F6F5F1", "#99F6F5F1", "#23211E", "#6B675F", "#DEDBD2", "#14A8482A", "#A8482A", "#8C3A20", "#FBF0D9" },
             [Apps.Gpt] = new[] { "#F2F6F5", "#99F2F6F5", "#14201C", "#55645E", "#D2DDD9", "#140B7A5E", "#0B7A5E", "#07604A", "#E3F3E6" },
-            ["sync"] = new[] { "#F3F4F5", "#99F3F4F5", "#22262A", "#5F666D", "#D9DCDF", "#144A5058", "#4F565E", "#3B4148", "#E9EBED" }
+            ["sync"] = new[] { "#F3F4F5", "#99F3F4F5", "#22262A", "#5F666D", "#D9DCDF", "#144A5058", "#4F565E", "#3B4148", "#E9EBED" },
+            ["dark " + Apps.Claude] = new[] { "#1C1A18", "#B31C1A18", "#ECE8E1", "#ABA498", "#3E3A35", "#16FFFFFF", "#B9583A", "#A34A2E", "#3A3021" },
+            ["dark " + Apps.Gpt] = new[] { "#151B19", "#B3151B19", "#E4ECE9", "#9DACA6", "#33403B", "#16FFFFFF", "#0F8064", "#0B6B53", "#1D3429" },
+            ["dark sync"] = new[] { "#191B1D", "#B3191B1D", "#E7EAEC", "#A2A9B0", "#393E43", "#16FFFFFF", "#65707A", "#56606A", "#2B2F33" }
         };
+        /// <summary>Цвета, общие для всех режимов: светлая и тёмная тема.</summary>
+        static readonly Dictionary<string, string[]> Common = new Dictionary<string, string[]>
+        {
+            ["Card"] = new[] { "#FFFFFF", "#282828" }, ["Glass"] = new[] { "#B8FFFFFF", "#B82A2A2A" }, ["OnInk"] = new[] { "#FFFFFF", "#1B1B1B" }, ["ErrInk"] = new[] { "#A93A2B", "#F2958A" },
+            ["Hint"] = new[] { "#7A766D", "#918D86" }, ["ThumbInk"] = new[] { "#C9C3B6", "#56534E" }, ["Box"] = new[] { "#A39D90", "#807B73" }
+        };
+        /// <summary>Текст основным цветом. На тёмном фоне он светлее самого цвета.</summary>
+        static readonly Dictionary<string, string> AccentInk = new Dictionary<string, string> { ["dark " + Apps.Claude] = "#E9A58C", ["dark " + Apps.Gpt] = "#5CCBAA", ["dark sync"] = "#B9C2CB" };
 
         static readonly string[] ThemeKeys = { "Bg", "Veil", "Ink", "Muted", "Line", "Hover", "Accent", "AccentDark", "Warn" };
 
         /// <summary>Цвета и фон: Claude, ChatGPT или нейтральная тема синхронизации.</summary>
         void Paint()
         {
-            bool sync = TabSync.IsChecked == true;
-            var t = Themes[sync ? "sync" : mode];
-            if (painted != t)
-                for (int n = 0; n < ThemeKeys.Length; n++)
-                {
-                    var c = (Color)ColorConverter.ConvertFromString(t[n]);
-                    if (Resources[ThemeKeys[n]] is SolidColorBrush b && !b.IsFrozen) b.Color = c; else Resources[ThemeKeys[n]] = new SolidColorBrush(c);
-                }
-            painted = t;
-            if (sync) BackSync.Source = BackArt("sync" + WayBox.SelectedIndex); else BackLogo.Source = BackArt(mode);
+            Colors(); bool sync = TabSync.IsChecked == true, mcp = TabMcp.IsChecked == true;
+            if (sync) BackSync.Source = BackArt("sync" + WayBox.SelectedIndex); else BackLogo.Source = BackArt(mcp ? "mcp" : mode);
             BackSync.Visibility = sync ? Visibility.Visible : Visibility.Collapsed; BackLogo.Visibility = sync ? Visibility.Collapsed : Visibility.Visible;
-            ModeBar.IsEnabled = !sync; ModeBar.Opacity = sync ? 0.45 : 1;
+            ModeBar.IsEnabled = !sync && !mcp; ModeBar.Opacity = sync || mcp ? 0.45 : 1;
         }
-        string[] painted;
+        void Colors()
+        {
+            var t = (Look.Dark ? "dark " : "") + (TabSync.IsChecked == true || TabMcp.IsChecked == true ? "sync" : mode); if (painted == t) return; painted = t;
+            // незамороженную кисть можно перекрасить, не обходя всё окно
+            void Put(string key, string color) { var c = (Color)ColorConverter.ConvertFromString(color); if (Resources[key] is SolidColorBrush b && !b.IsFrozen) b.Color = c; else Resources[key] = new SolidColorBrush(c); }
+            for (int n = 0; n < ThemeKeys.Length; n++) Put(ThemeKeys[n], Themes[t][n]);
+            foreach (var c in Common) Put(c.Key, c.Value[Look.Dark ? 1 : 0]);
+            Put("AccentInk", AccentInk.TryGetValue(t, out var ink) ? ink : Themes[t][Array.IndexOf(ThemeKeys, "Accent")]);
+        }
+        string painted;
 
         readonly Dictionary<string, ImageSource> art = new Dictionary<string, ImageSource>();
 
@@ -143,6 +154,13 @@ namespace ClaudeTransfer
                 }
                 if (name == Apps.Claude) Logo("LogoClaude", Fill("#D97757", 0.2), 0, 0, 760);
                 else if (name == Apps.Gpt) Logo("LogoGpt", Fill("#10A37F", 0.16), 0, 0, 760);
+                else if (name == "mcp") // вилка с проводом
+                {
+                    d.PushTransform(new RotateTransform(-45, 380, 380));
+                    d.DrawGeometry(Fill("#8A9199", 0.2), null, Geometry.Combine(Geometry.Combine(new RectangleGeometry(new Rect(268, 90, 54, 190), 27, 27), new RectangleGeometry(new Rect(438, 90, 54, 190), 27, 27), GeometryCombineMode.Union, null),
+                        Geometry.Combine(Geometry.Parse("M190,240 H570 A24,24 0 0 1 594,264 V350 A214,190 0 0 1 166,350 V264 A24,24 0 0 1 190,240 Z"), new RectangleGeometry(new Rect(350, 500, 60, 240), 30, 30), GeometryCombineMode.Union, null), GeometryCombineMode.Union, null));
+                    d.Pop();
+                }
                 else
                 {
                     Logo("LogoClaude", Fill("#D97757", 0.42), 35, 145, 270); Logo("LogoGpt", Fill("#10A37F", 0.36), 595, 145, 270);
@@ -230,6 +248,7 @@ namespace ClaudeTransfer
 
         void UpdateBanner()
         {
+            if (TabMcp.IsChecked == true) { Expand(Banner, false); return; }
             string t = null;
             var to = archive == null ? new List<string> { mode } : TargetApps(archive.Manifest.Items);
             if (scanError != null) t = "Не удалось прочитать данные: " + scanError;
@@ -279,8 +298,8 @@ namespace ClaudeTransfer
             var r = await Work("Синхронизирую…", (p, ct) => Sync.Run(env, items, p, ct));
             if (r == null) { plan = null; return; }
             await Rescan();
-            Result(r.Warnings.Count == 0 ? "Синхронизация завершена" : "Синхронизация завершена с замечаниями", "Перенесено: " + r.Done + (r.Skipped > 0 ? "\nУже было одинаковым: " + r.Skipped : "") +
-                "\n\nПереписка перенесена текстом. Действия с файлами и командами записаны в ней краткими заметками." + (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Замечания", r.Warnings.Concat(notes).ToList()));
+            Result(r.Warnings.Count + r.NotReady.Count == 0 ? "Синхронизация завершена" : "Синхронизация завершена с замечаниями", "Перенесено: " + r.Done + (r.Skipped > 0 ? "\nУже было одинаковым: " + r.Skipped : "") +
+                "\n\nПереписка перенесена текстом. Действия с файлами и командами записаны в ней краткими заметками." + (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Коннекторы, которые пока не запустятся", r.NotReady) + List("Замечания", r.Warnings.Concat(notes).ToList()));
         }
 
         async void OnExportAll(object s, RoutedEventArgs e) => await ExportTo(claude.Concat(gpt).Where(i => !i.Optional).ToList(), EncryptAllBox.IsChecked == true);
@@ -345,14 +364,15 @@ namespace ClaudeTransfer
 
         async void OnTab(object s, RoutedEventArgs e)
         {
-            if (SyncPage == null) return;
+            if (McpPage == null) return;
             Fade();
-            foreach (var x in new[] { new { t = TabExport, p = (FrameworkElement)ExportPage }, new { t = TabImport, p = (FrameworkElement)ImportPage }, new { t = TabSync, p = (FrameworkElement)SyncPage } })
+            foreach (var x in new[] { new { t = TabExport, p = (FrameworkElement)ExportPage }, new { t = TabImport, p = (FrameworkElement)ImportPage }, new { t = TabSync, p = (FrameworkElement)SyncPage }, new { t = TabMcp, p = (FrameworkElement)McpPage } })
                 x.p.Visibility = x.t.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             if (env == null) return;
             Paint();
             UpdateBanner();
             if (TabSync.IsChecked == true) await BuildPlan();
+            if (TabMcp.IsChecked == true) { await StartHub(); RenderMcp(); }
         }
 
         // ---------- список ----------
@@ -500,6 +520,8 @@ namespace ClaudeTransfer
             LoadFolders();
             var own = a.Manifest.Items.Where(i => i.App != null).ToList();
             if (own.Select(i => i.App).Distinct().Count() > 1) foreach (var i in own.Where(i => i.Kind != Kinds.Chat)) i.Detail = Apps.Title(i.App) + (string.IsNullOrEmpty(i.Detail) ? "" : " · " + i.Detail);
+            var check = new Importer(env, a, Conflict.Newer, folders.ToDictionary(f => f.From, f => f.To));
+            foreach (var i in a.Manifest.Items) if (check.Absent(i) is string lost) i.Detail = "Не запустится: " + lost + (string.IsNullOrEmpty(i.Detail) ? "" : " · " + i.Detail);
             SuggestTarget();
             imp.Load(a.Manifest.Items, false, i => true);
             Fade(); DropZone.Visibility = Visibility.Collapsed; ImportLoaded.Visibility = Visibility.Visible;
@@ -541,9 +563,9 @@ namespace ClaudeTransfer
             if (r == null) return;
             var after = new List<string>();
             if (items.Any(i => i.Kind == Kinds.Mcp || i.Kind == Kinds.Extension)) after.Add("Коннекторы с входом через браузер попросят войти заново.");
-            Result(r.Warnings.Count == 0 ? "Импорт завершён" : "Импорт завершён с замечаниями",
+            Result(r.Warnings.Count + r.NotReady.Count == 0 ? "Импорт завершён" : "Импорт завершён с замечаниями",
                 "Перенесено: " + r.Done + (r.Skipped > 0 ? "\nУже есть на этом ПК, оставлено без изменений: " + r.Skipped : "") +
-                (r.NoAnalog.Count > 0 ? "\nНет аналога в другой программе, не перенесено: " + r.NoAnalog.Count : "") +
+                (r.NoAnalog.Count > 0 ? "\nНет аналога в другой программе, не перенесено: " + r.NoAnalog.Count : "") + List("Коннекторы, которые пока не запустятся", r.NotReady) +
                 (r.Converted > 0 ? "\n\nПреобразовано: " + r.Converted + ". Переписка перенесена текстом, действия с файлами и командами записаны в ней краткими заметками." : "") + "\n\n" +
                 (apps.Contains(Apps.Claude) ? (env.HasAccount ? "Запустите Claude: сессии будут во вкладке Code. " : "Сессии Claude Code откроются в терминале командой claude --resume. ") : "") + (apps.Contains(Apps.Gpt) ? "Запустите ChatGPT: сессии будут в разделе Codex." : "") + (after.Count > 0 ? " " + string.Join(" ", after) : "") +
                 (r.Backup != null ? "\n\nПрежние версии изменённых файлов: " + r.Backup : "") + List("Замечания", r.Warnings) + List("Не перенесено", r.NoAnalog),

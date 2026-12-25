@@ -230,6 +230,7 @@ namespace ClaudeTransfer.Core
             var f = Path.Combine(env.CodexDir, "config.toml");
             var text = Fs.FileExists(f) ? Fs.ReadText(f) : "";
             var old = Toml.Parse(text).Root["mcp_servers"]?[name];
+            servers[name + " (Codex)"] = mode != Conflict.Overwrite && old is JObject have ? have : c;
             if (old != null)
             {
                 if (JToken.DeepEquals(old, c)) return false;

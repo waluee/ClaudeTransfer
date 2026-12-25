@@ -46,7 +46,7 @@ namespace ClaudeTransfer.Core
         }
 
         /// <summary>Все файлы папки (относительные пути). Вложенные ссылки не обходятся, чтобы не зациклиться.</summary>
-        public static IEnumerable<string> Walk(string root)
+        public static IEnumerable<string> Walk(string root, Func<string, bool> skip = null)
         {
             var stack = new Stack<string>();
             stack.Push("");
@@ -57,6 +57,7 @@ namespace ClaudeTransfer.Core
                 foreach (var f in Files(dir)) yield return Path.Combine(rel, Path.GetFileName(f));
                 foreach (var d in SubDirs(dir))
                 {
+                    if (skip != null && skip(d)) continue;
                     bool link;
                     try { link = (File.GetAttributes(Long(d)) & FileAttributes.ReparsePoint) != 0; }
                     catch (Exception e) when (IsIo(e)) { continue; }
@@ -400,6 +401,8 @@ namespace ClaudeTransfer.Core
     {
         public string Base, Rel, Path;
         public bool IsDir;
+        /// <summary>Без окружений и загруженных библиотек: на другом ПК они не работают.</summary>
+        public bool Lean;
     }
 
     public class Manifest
@@ -426,6 +429,8 @@ namespace ClaudeTransfer.Core
         public List<string> Warnings = new List<string>();
         /// <summary>То, чему нет соответствия в другой программе.</summary>
         public List<string> NoAnalog = new List<string>();
+        /// <summary>Коннекторы, которые пока не запустятся: нет папки сервера или его окружения.</summary>
+        public List<string> NotReady = new List<string>();
         public List<string> SkippedTitles = new List<string>();
     }
 }

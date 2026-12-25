@@ -16,6 +16,8 @@ namespace ClaudeTransfer.Core
 
         public static Report Export(Env env, IList<Item> items, string file, IProgress<Progress> progress = null, CancellationToken ct = default, string key = null)
         {
+            // Одним сервером могут пользоваться и Claude, и Codex: его папка нужна в файле один раз
+            items = items.Where((x, n) => x.Kind != Kinds.Folder || !items.Take(n).Any(y => y.Kind == Kinds.Folder && y.Id == x.Id)).ToList();
             var rep = new Report();
             var m = new Manifest
             {

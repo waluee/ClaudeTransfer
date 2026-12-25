@@ -171,6 +171,14 @@ namespace ClaudeTransfer.Core
             return res;
         }
 
+        /// <summary>Убирает один сервер MCP вместе с его вложенными таблицами.</summary>
+        public static string RemoveMcp(string text, string name)
+        {
+            var res = string.Concat(Parse(text).Blocks.Where(b => !IsMcp(b, name)).Select(b => b.Text));
+            Parse(res);
+            return res;
+        }
+
         /// <summary>Дополняет target недостающими ключами и таблицами из source.</summary>
         public static string Merge(string target, string source)
         {
